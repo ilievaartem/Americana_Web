@@ -1,0 +1,53 @@
+services:
+  web:
+    build:
+      context: .
+      target: web
+    ports:
+      - "127.0.0.1:3100:3100"
+    depends_on:
+      - api
+  api:
+    build:
+      context: .
+      target: api
+    environment:
+      ASSESSMENT_BIND: 0.0.0.0
+      ASSESSMENT_GRADER_URL: http://grader:3102
+    depends_on:
+      - grader
+  grader:
+    build:
+      context: .
+      target: grader
+    environment:
+      ASSESSMENT_BIND: 0.0.0.0
+      ASSESSMENT_OLLAMA_MODEL: ${ASSESSMENT_OLLAMA_MODEL:-qwen3:4b}
+      ASSESSMENT_OLLAMA_URL: http://ollama:11434
+    depends_on:
+      ollama-setup:
+        condition: service_completed_successfully
+  ollama:
+    image: ollama/ollama:0.11.11
+    volumes:
+      - model-data:/root/.ollama
+  ollama-setup:
+    image: ollama/ollama:0.11.11
+    depends_on:
+      - ollama
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      ASSESSMENT_OLLAMA_MODEL: ${ASSESSMENT_OLLAMA_MODEL:-qwen3:4b}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        attempt=0
+        until ollama list >/dev/null 2>&1 || [ "$$attempt" -ge 30 ]; do
+          attempt=$$((attempt + 1))
+          sleep 1
+        done
+        if ! ollama show "$$ASSESSMENT_OLLAMA_MODEL" >/dev/null 2>&1; then
+          ollama pull "$$ASSESSMENT_OLLAMA_MODEL"
+        fi
+volumes:
+  model-data:
