@@ -1,51 +1,88 @@
-import type { Level, Skill, Task } from '../shared/assessment'
+import type { Level, ObjectiveSkill, Task } from '../shared/assessment'
 
-export type Question = Task & { answer: number; level: Level }
+export type ObjectiveQuestion = {
+  task: Task & { skill: ObjectiveSkill }
+  level: Level
+  key: number | string
+}
 
-function question(
-  id: string, level: Level, skill: Skill, prompt: string, options: string[], answer: number,
-  material?: Pick<Task, 'passage' | 'audio'>,
-): Question {
-  return { id, level, skill, prompt, options, answer, ...material }
+function reading(id: string, level: Level, passage: string, prompt: string, options: string[], key: number): ObjectiveQuestion {
+  return { task: { id, kind: 'choice', skill: 'reading', passage, prompt, options }, level, key }
+}
+
+const dictationKeys = {
+  'listen-o2': 'Tracing rivers to their fountains makes the most charming of travels.',
+  'listen-f1': 'She had no companion near her.',
+  'listen-h1': 'He gave the discussion up with a slight shrug of the shoulders.',
+  'listen-h3': 'The suggestion he had laughed at was not so entirely foolish as he had been pleased to consider it.',
+} as const
+
+function listening(id: string, level: Level, prompt: string, options: string[], key: number): ObjectiveQuestion {
+  return { task: { id, kind: 'choice', skill: 'listening', prompt, options, audioSrc: '/media/' + id + '.wav' }, level, key }
+}
+
+function dictation(id: keyof typeof dictationKeys, level: Level): ObjectiveQuestion {
+  return {
+    task: { id, kind: 'dictation', skill: 'listening', prompt: 'Type the sentence you hear.', audioSrc: '/media/' + id + '.wav' },
+    level,
+    key: dictationKeys[id],
+  }
 }
 
 export const opening = [
-  question('a1-language', 'A1', 'language', 'Complete the sentence: My sister ___ a nurse.', ['am', 'is', 'are', 'be'], 1),
-  question('a2-listening', 'A2', 'listening', 'When should the visitor arrive?', ['At 9:15', 'At 9:30', 'At 10:00', 'At 10:30'], 1,
-    { audio: 'Our tour starts at ten. Please be at the front desk half an hour before it begins.' }),
-  question('b1-reading', 'B1', 'reading', 'Why did Nadia change her plan?', ['She found a cheaper ticket.', 'The meeting moved online.', 'Her original train was unavailable.', 'She wanted to visit a friend.'], 2,
-    { passage: 'Nadia had planned to take the evening train to Lviv. When she arrived at the station, the clerk told her that the evening service had been cancelled, so she booked a seat for the following morning.' }),
-  question('b2-language', 'B2', 'language', 'Complete the sentence: If you ___ me earlier, I could have helped.', ['tell', 'would tell', 'have told', 'had told'], 3),
+  reading('read-o1', 'A1', 'The pool opens at seven. On Sunday it closes at three. Please bring a towel.',
+    'What should visitors bring?', ['A ticket', 'A towel', 'A sandwich', 'A bottle'], 1),
+  reading('read-o2', 'A2', 'Sam, I have your library book. I will leave it with the receptionist this afternoon. The building is closed tomorrow, so please pick it up today if you need it for class.',
+    'Why might Sam need to collect the book today?', ['It is due tomorrow.', 'The receptionist needs it.', 'The building will be closed tomorrow.', 'The class meets at the library.'], 2),
+  reading('read-o3', 'B1', 'The library introduced a space for group work. Some readers worried that it would make the building noisier. After the trial, the staff kept the group space, but moved it downstairs and turned the upper floor into a quiet area.',
+    'How did the library respond to the concern?', ['It opened later in the day.', 'It removed all the group tables.', 'It introduced a fee for large groups.', 'It created separate areas for different kinds of work.'], 3),
+  listening('listen-o1', 'A2', 'Who was waiting for the man when he returned?', ['A messenger', 'A police officer', 'A waiter', 'A friend'], 0),
+  dictation('listen-o2', 'B1'),
+  listening('listen-o3', 'B1', 'Why had people stopped exchanging friendly words?', ['They spoke different languages.', 'They no longer trusted one another.', 'There were fewer travellers.', 'They had replaced talking with letters.'], 1),
 ]
 
 export const foundation = [
-  question('f1', 'A1', 'reading', 'Where is the café?', ['Near the station', 'Inside a library', 'Across from a park', 'Behind a hotel'], 2,
-    { passage: 'Meet us at the Blue Door Café. It is across from the park, next to the bookstore.' }),
-  question('f2', 'A1', 'listening', 'What does the speaker need?', ['A new ticket', 'A glass of water', 'A larger bag', 'A blue jacket'], 3,
-    { audio: 'I need my blue jacket. It is cold outside today.' }),
-  question('f3', 'A2', 'language', 'Complete the sentence: We ___ to the cinema last night.', ['went', 'go', 'gone', 'going'], 0),
-  question('f4', 'A2', 'reading', 'What should visitors do when they arrive?', ['Pay in cash', 'Call the office', 'Show an email', 'Fill in a form'], 2,
-    { passage: 'Your booking is confirmed. There is no need to print a ticket. Please show this email at the entrance. The doors open at six.' }),
-  question('f5', 'B1', 'language', 'Which sentence describes an action that started in the past and continues now?', ['I lived here in 2019.', 'I will live here next year.', 'I had lived here before moving away.', 'I have lived here since 2019.'], 3),
-  question('f6', 'B1', 'listening', 'What will the speaker do next?', ['Buy bread', 'Go home immediately', 'Send the address', 'Ask for a refund'], 0,
-    { audio: 'I have picked up the vegetables and some milk. Before I go home, I will stop at the bakery for bread.' }),
+  reading('read-f1', 'A1', 'The bus leaves in ten minutes. Tickets are available from the driver. Children under five travel free.',
+    'Where can passengers buy a ticket?', ['At the café', 'In a shop', 'From the driver', 'On a train'], 2),
+  reading('read-f2', 'A2', 'Free bike checks are available on Saturday. A mechanic will look at your brakes and tyres. The team cannot repair broken parts during a check, but can suggest a nearby repair shop.',
+    'What can the team do if a part is broken?', ['Suggest somewhere to have it repaired.', 'Replace it during the check.', 'Sell a new bicycle.', 'Offer a free bus ticket.'], 0),
+  reading('read-f3', 'B1', 'Mia joined the choir because her colleague kept inviting her. At first she expected to stay for only one term. A year later she was still singing, mostly because the weekly rehearsals gave her a reason to leave work on time and meet people outside the office.',
+    'What mainly persuaded Mia to keep attending?', ['Her colleague insisted.', 'She planned to become a professional singer.', 'She was paid to perform.', 'She enjoyed the change to her weekly routine.'], 3),
+  dictation('listen-f1', 'A1'),
+  listening('listen-f2', 'A2', 'Which animals could people see around them?', ['Seals and penguins', 'Whales and dolphins', 'Whales and sharks', 'Sharks and turtles'], 2),
+  listening('listen-f3', 'B1', 'What did Stevie take with him when he left the kitchen?', ['His drawing', 'A book', 'His dinner', 'A chair'], 0),
 ]
 
 export const challenge = [
-  question('h1', 'B1', 'language', 'Complete the sentence: We ran ___ coffee, so I went to the shop.', ['off from', 'away with', 'out of', 'into'], 2),
-  question('h2', 'B2', 'listening', 'What is the speaker implying about the original plan?', ['It was finished ahead of time.', 'It required more money than expected.', 'The venue was too far away.', 'Nobody liked the original topic.'], 1,
-    { audio: 'We could have held the event in the hall as planned, but the revised estimate left us without enough money to invite any guests. That is why we chose the library instead.' }),
-  question('h3', 'B2', 'reading', 'How did the pilot project affect the final decision?', ['It showed a benefit that supported expansion.', 'It showed that all residents opposed the project.', 'It prevented the council from gathering evidence.', 'It showed that the expense doubled.'], 0,
-    { passage: 'The council initially funded only a two-month trial. By the end, library visits had risen on days with evening opening hours, while the extra cost was lower than predicted. The council approved evening hours at three more branches.' }),
-  question('h4', 'C1', 'language', 'Choose the best completion: Not until the data had been checked ___ the findings.', ['we published', 'had we publishing', 'publishing we', 'did we publish'], 3),
-  question('h5', 'C1', 'reading', 'Which statement captures the writer’s position?', ['The survey proves that the policy failed.', 'Survey responses should be discarded entirely.', 'The results are useful but cannot support a broad conclusion.', 'The sample size makes the results conclusive.'], 2,
-    { passage: 'The survey provides a revealing account of frequent users’ concerns. Still, the recruitment process favoured those who already use the platform regularly. Presenting their responses as the views of all residents would go beyond what the evidence can justify.' }),
-  question('h6', 'C2', 'reading', 'What does the speaker mean by “make a virtue of necessity” in this context?', ['They framed a step they had little choice about as a deliberate strength.', 'They abandoned the proposal as soon as funding appeared.', 'They admitted that the budget was unrelated to the decision.', 'They chose a more expensive option to signal commitment.'], 0,
-    { passage: 'With its budget halved, the museum could no longer mount the planned international exhibition. In calling the smaller programme a return to its community roots, the director appeared to make a virtue of necessity.' }),
+  reading('read-h1', 'B2', 'A trial of a four-day workweek kept each person’s pay unchanged. Most teams met their targets, but customer-support teams saw longer queues on Fridays. Management extended the trial on the condition that support staff staggered their days off.',
+    'What was the condition for extending the trial?', ['Managers had to take Fridays off.', 'Support staff had to cover different days.', 'All teams had to reduce pay.', 'The company had to shorten its opening hours.'], 1),
+  reading('read-h2', 'C1', 'When a neighbourhood garden proved popular, the council called it a model for unused land across the city. That conclusion overlooks the unusual number of volunteers already living nearby. Other districts could benefit from gardens, but may need paid coordinators to reach the same result.',
+    'Which view best represents the author?', ['The project has no useful lessons for other districts.', 'Paid coordinators would discourage current volunteers.', 'Popularity makes volunteer participation irrelevant.', 'Replication depends partly on resources that vary by district.'], 3),
+  reading('read-h3', 'C2', 'The archive’s decision to digitise letters was presented as an act of preservation. Yet by indexing words and dates while omitting changes in handwriting, the project unintentionally made one kind of history easier to tell at the expense of another. Its choices were practical, but hardly neutral.',
+    'What is the author’s central reservation?', ['Indexed letters are more expensive to preserve than paper copies.', 'The staff deliberately tried to misrepresent the letters.', 'Technical choices affect which historical evidence readers notice.', 'Handwriting should replace word searches in every archive.'], 2),
+  dictation('listen-h1', 'B2'),
+  listening('listen-h2', 'C1', 'How does the narrator contrast these glaciers with those in Alaska?', ['These are rugged and broken, while the Alaskan ones wind through valleys like rivers.', 'These extend to the sea, while the Alaskan ones stay in the mountains.', 'These are still forming, while the Alaskan ones have stopped moving.', 'These contain clearer ice, while the Alaskan ones contain more rock.'], 0),
+  dictation('listen-h3', 'C1'),
 ]
 
-export const writing: Task = {
-  id: 'writing',
-  skill: 'writing',
-  prompt: 'A new student is deciding whether to learn English online or in a classroom. Write them a short message in English. Compare the two options, give a specific example, and explain which you would recommend and why. Aim for 80–150 words, or write as much as you can.',
-}
+export const writing: Task[] = [
+  { id: 'write-email', kind: 'writing', skill: 'writing', guidance: '50–90 слів',
+    prompt: 'You signed up for an evening course, but your work schedule has changed. Write to the school. Explain the problem, ask for a different time, and suggest two possible days.' },
+  { id: 'write-opinion', kind: 'writing', skill: 'writing', guidance: '100–160 слів',
+    prompt: 'Some towns are replacing car parking spaces with seating and trees. Do you think this is a good idea where you live? Give reasons, an example, and one possible drawback.' },
+]
+
+export const speaking: Array<{ task: Task; context?: string }> = [
+  { task: {
+    id: 'speak-photo', kind: 'speaking', skill: 'speaking',
+    prompt: 'Describe the photograph. Say what is happening, mention two details, and explain what might happen next.',
+    imageSrc: '/media/community-market.webp',
+    imageAlt: 'Фотографія для усного опису.',
+    guidance: 'До 60 секунд. Говоріть англійською.',
+  }, context: 'The photo shows shoppers at an outdoor produce stall, with crates of oranges, green produce, onions, and potatoes, and handwritten price signs. Judge relevance and specificity. Allow plausible interpretations and do not require a fixed answer.' },
+  { task: {
+    id: 'speak-opinion', kind: 'speaking', skill: 'speaking',
+    prompt: 'Would you rather learn a new skill alone or with a group? Explain your choice, give a specific example, and describe a situation in which the other option might work better.',
+    guidance: 'До 60 секунд. Говоріть англійською.',
+  } },
+]

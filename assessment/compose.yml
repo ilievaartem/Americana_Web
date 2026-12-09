@@ -15,15 +15,21 @@ services:
       ASSESSMENT_BIND: 0.0.0.0
       ASSESSMENT_GRADER_URL: http://grader:3102
     depends_on:
-      - grader
+      grader:
+        condition: service_healthy
   grader:
     build:
       context: .
       target: grader
     environment:
       ASSESSMENT_BIND: 0.0.0.0
-      ASSESSMENT_OLLAMA_MODEL: ${ASSESSMENT_OLLAMA_MODEL:-qwen3:4b}
+      ASSESSMENT_OLLAMA_MODEL: ${ASSESSMENT_OLLAMA_MODEL:-qwen3:4b-instruct-2507-q4_K_M}
       ASSESSMENT_OLLAMA_URL: http://ollama:11434
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json, urllib.request; status = json.load(urllib.request.urlopen('http://127.0.0.1:3102/health', timeout=2)); assert status['speechEnabled']"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
     depends_on:
       ollama-setup:
         condition: service_completed_successfully
@@ -37,7 +43,7 @@ services:
       - ollama
     environment:
       OLLAMA_HOST: http://ollama:11434
-      ASSESSMENT_OLLAMA_MODEL: ${ASSESSMENT_OLLAMA_MODEL:-qwen3:4b}
+      ASSESSMENT_OLLAMA_MODEL: ${ASSESSMENT_OLLAMA_MODEL:-qwen3:4b-instruct-2507-q4_K_M}
     entrypoint: ["/bin/sh", "-ec"]
     command:
       - |

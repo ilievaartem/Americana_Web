@@ -1,88 +1,68 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
-import type { Category, FaceLandmarker, FaceLandmarkerResult } from '@mediapipe/tasks-vision'
+import { useEffect, useRef } from 'react'
+import type { FaceLandmarker } from '@mediapipe/tasks-vision'
+import { classifyAttention, type CameraSignal } from './attention'
 
-type Signal = 'center' | 'away' | 'missing' | 'multiple'
-const messages: Record<Signal, string> = {
+export type CameraStatus = 'off' | 'loading' | 'center' | 'away' | 'missing' | 'multiple' | 'stalled' | 'failed'
+export const cameraMessages: Record<CameraStatus, string> = {
+  off: 'Камера вимкнена',
+  loading: 'Перевіряємо зображення…',
   center: 'Обличчя в кадрі',
   away: 'Поверніть погляд до екрана.',
   missing: 'Розмістіть обличчя в межах кадру.',
   multiple: 'Залиште в кадрі лише одну людину.',
+  stalled: 'Відео перервано. Перевірте, чи камера працює.',
+  failed: 'Аналіз камери недоступний. Перевірте підключення й повторіть.',
 }
 
-function attention(result: FaceLandmarkerResult): Signal {
-  if (!result.faceLandmarks.length) return 'missing'
-  if (result.faceLandmarks.length > 1) return 'multiple'
-  const [face] = result.faceLandmarks
-  const categories = result.faceBlendshapes[0]?.categories ?? []
-  const score = (name: string) => categories.find((category: Category) => category.categoryName === name)?.score ?? 0
-  if (score('eyeBlinkLeft') > 0.6 || score('eyeBlinkRight') > 0.6) return 'center'
-  const sideways = Math.max(
-    Math.min(score('eyeLookInLeft'), score('eyeLookOutRight')),
-    Math.min(score('eyeLookInRight'), score('eyeLookOutLeft')),
-  )
-  const vertical = Math.max(
-    Math.min(score('eyeLookUpLeft'), score('eyeLookUpRight')),
-    Math.min(score('eyeLookDownLeft'), score('eyeLookDownRight')),
-  )
-  const eyeSpan = Math.abs(face[33].x - face[263].x)
-  const noseOffset = Math.abs(face[1].x - (face[33].x + face[263].x) / 2)
-  return sideways > 0.52 || vertical > 0.65 || (eyeSpan > 0.04 && noseOffset / eyeSpan > 0.32) ? 'away' : 'center'
-}
-
-export function Camera({ enabled, onDisable }: { enabled: boolean; onDisable: () => void }) {
+export function Camera({ stream, status, onStatus }: {
+  stream: MediaStream | null
+  status: CameraStatus
+  onStatus: (value: CameraStatus) => void
+}) {
   const videoRef = useRef<HTMLVideoElement>(null)
-  const [message, setMessage] = useState('Увімкнення камери…')
-  const [warning, setWarning] = useState(false)
 
   useEffect(() => {
-    if (!enabled) return
     const video = videoRef.current
-    if (!video) return
+    if (!video || !stream) return
     let active = true
     let model: FaceLandmarker | undefined
-    let stream: MediaStream | undefined
     let ticker: number | undefined
-    let pending: Signal = 'center'
+    let pending: Exclude<CameraSignal, 'blink'> | null = null
     let pendingSince = 0
+    let lastFrameTime = -1
+    let lastSample = 0
+    let blinkSince: number | null = null
 
-    const stop = () => {
-      window.clearInterval(ticker)
-      stream?.getTracks().forEach(track => track.stop())
-      video.srcObject = null
-      model?.close()
-      model = undefined
+    const suspend = () => {
+      pending = null
+      blinkSince = null
+      lastFrameTime = -1
+      lastSample = performance.now()
+      onStatus('stalled')
     }
 
-    const start = async () => {
+    const track = stream.getVideoTracks()[0]
+    track?.addEventListener('ended', suspend)
+    track?.addEventListener('mute', suspend)
+    const handleVisibility = () => {
+      if (document.hidden) suspend()
+    }
+    document.addEventListener('visibilitychange', handleVisibility)
+
+    async function start() {
+      if (!video || !stream) return
       try {
-        setWarning(false)
-        setMessage('Увімкнення камери…')
-        if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera unavailable')
-        const acquired = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } })
-        if (!active) {
-          acquired.getTracks().forEach(track => track.stop())
-          return
-        }
-        stream = acquired
-        for (const track of acquired.getVideoTracks()) {
-          track.addEventListener('ended', () => {
-            if (!active) return
-            stop()
-            setWarning(true)
-            setMessage('Камера від’єднана. Тест можна продовжити.')
-          }, { once: true })
-        }
-        video.srcObject = stream
+        onStatus('loading')
+        video.srcObject = new MediaStream(stream.getVideoTracks())
         await video.play()
-        if (!active || !stream.active) return
-        setMessage('Завантаження моделі…')
+        if (!active) return
         const { FilesetResolver, FaceLandmarker } = await import('@mediapipe/tasks-vision')
         const assets = await FilesetResolver.forVisionTasks(
           'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32/wasm',
         )
-        if (!active || !stream?.active) return
+        if (!active) return
         const loaded = await FaceLandmarker.createFromOptions(assets, {
           baseOptions: {
             modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
@@ -92,53 +72,70 @@ export function Camera({ enabled, onDisable }: { enabled: boolean; onDisable: ()
           numFaces: 2,
           outputFaceBlendshapes: true,
         })
-        if (!active || !stream?.active) {
+        if (!active) {
           loaded.close()
           return
         }
         model = loaded
-        let frame = -1
+        lastSample = performance.now()
         ticker = window.setInterval(() => {
-          if (!model || video.readyState < 2 || video.currentTime === frame) return
-          frame = video.currentTime
+          if (!model || document.hidden) return
           const now = performance.now()
+          if (track?.muted || track?.readyState !== 'live' || video.readyState < 2 || video.currentTime === lastFrameTime) {
+            if (now - lastSample > 1600) suspend()
+            return
+          }
+          lastSample = now
+          lastFrameTime = video.currentTime
           try {
-            const signal = attention(model.detectForVideo(video, now))
+            const signal = classifyAttention(model.detectForVideo(video, now))
+            if (signal === 'blink') {
+              blinkSince ??= now
+              if (now - blinkSince >= 1900) {
+                pending = null
+                onStatus('away')
+              }
+              return
+            }
+            blinkSince = null
             if (signal !== pending) {
               pending = signal
               pendingSince = now
             }
-            if (signal === 'center' || now - pendingSince >= 2_500) {
-              setMessage(messages[signal])
-              setWarning(signal !== 'center')
-            }
+            const hold = signal === 'center' ? 650 : signal === 'away' ? 1900 : 1100
+            if (now - pendingSince >= hold) onStatus(signal)
           } catch {
-            stop()
-            setWarning(true)
-            setMessage('Аналіз камери перервано. Тест можна продовжити.')
+            window.clearInterval(ticker)
+            onStatus('failed')
           }
-        }, 240)
+        }, 220)
       } catch {
-        if (active) {
-          stop()
-          setWarning(true)
-          setMessage('Камера або модель недоступна. Тест можна продовжити.')
-        }
+        if (active) onStatus('failed')
       }
     }
     void start()
     return () => {
       active = false
-      stop()
+      track?.removeEventListener('ended', suspend)
+      track?.removeEventListener('mute', suspend)
+      document.removeEventListener('visibilitychange', handleVisibility)
+      window.clearInterval(ticker)
+      video.srcObject = null
+      model?.close()
     }
-  }, [enabled])
+  }, [stream, onStatus])
 
-  if (!enabled) return null
-  return (
-    <aside className="camera">
-      <div className="camera-title"><strong>Камера</strong><button type="button" className="text-button" onClick={onDisable}>Вимкнути</button></div>
-      <video ref={videoRef} autoPlay muted playsInline aria-label="Локальний перегляд камери" />
-      <p className={warning ? 'camera-warning' : ''} role="status">{message}</p>
-    </aside>
-  )
+  return <aside className="camera" aria-label="Перевірка камери">
+    <div className="camera-heading"><strong>Камера</strong><span>Локальний перегляд</span></div>
+    <div className="viewfinder">
+      {stream
+        ? <video ref={videoRef} autoPlay muted playsInline aria-label="Локальний перегляд камери" />
+        : <div className="camera-placeholder" aria-hidden="true">
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+            <rect x="3" y="6" width="12" height="12" rx="2" /><path d="m15 10 5-3v10l-5-3" />
+          </svg>
+        </div>}
+    </div>
+    <p data-testid="camera-status" data-status={status} role="status">{cameraMessages[status]}</p>
+  </aside>
 }

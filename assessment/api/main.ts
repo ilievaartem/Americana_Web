@@ -15,8 +15,8 @@ class AssessmentController {
 
   @Post('attempts')
   @Header('Cache-Control', 'no-store')
-  start() {
-    return this.assessment.start()
+  start(@Body() body: unknown) {
+    return this.assessment.start(body)
   }
 
   @Post('attempts/:id/answer')
@@ -31,7 +31,7 @@ class AppModule {}
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule)
-  app.useBodyParser('json', { limit: '8kb' })
+  app.useBodyParser('json', { limit: '1.4mb', inflate: false })
   app.enableShutdownHooks()
   await app.listen(Number(process.env.ASSESSMENT_API_PORT || 3101), process.env.ASSESSMENT_BIND || '127.0.0.1')
 }
