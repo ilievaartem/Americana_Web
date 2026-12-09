@@ -13,16 +13,19 @@ import {
   skills,
   type Answer,
   type Attempt,
+  type AttentionObservation,
+  type AttentionReport,
+  type GazeDirection,
   type Level,
   type ObjectiveSkill,
   type Result,
   type Task,
   type VoiceAnswer,
 } from '../shared/assessment'
-import { challenge, foundation, opening, speaking, writing, type ObjectiveQuestion } from './questions'
+import { challenge, foundation, opening, speaking, vocabulary, writing, type ObjectiveQuestion } from './questions'
 
-type ObjectiveEvidence = { level: Level; skill: ObjectiveSkill; credit: number }
-type WrittenEvidence = { prompt: string; sample: string }
+type ObjectiveEvidence = { level: Level; skill: ObjectiveSkill; credit: number; format: NonNullable<Task['format']> | Task['kind'] }
+type WrittenEvidence = { taskId: string; prompt: string; sample: string; context?: string }
 type SpokenEvidence = VoiceAnswer & { prompt: string; context?: string }
 type Session = {
   id: string
@@ -34,6 +37,7 @@ type Session = {
   position: number
   grading: boolean
   audioChars: number
+  attention?: AttentionReport
   last?: { taskId: string; answerDigest: string; response: Attempt }
   finalRetry?: { taskId: string; answerDigest: string; until: number }
   result?: Result
@@ -41,8 +45,8 @@ type Session = {
 
 const duration = 35 * 60 * 1000
 const resultRetention = 5 * 60 * 1000
-const total = opening.length + foundation.length + writing.length + speaking.length
-const openTaskIndex = total - writing.length - speaking.length
+const objectiveCount = opening.length + foundation.length + vocabulary.length
+const total = objectiveCount + writing.length + speaking.length
 const maxAttempts = 250
 const maxRetainedAudioChars = 48 * 1024 * 1024
 const maxBase64Length = Math.ceil(maxVoiceBytes / 3) * 4
@@ -60,6 +64,50 @@ function cameraCheckedBody(value: unknown): Record<string, unknown> {
   }
   // This signals the application camera gate; it cannot attest browser state independently.
   return value
+}
+
+function wholeWithin(value: unknown, maximum: number): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= maximum
+}
+
+function readAttention(value: unknown): AttentionObservation | undefined {
+  if (value === undefined || value === null) return undefined
+  if (!isRecord(value) || !wholeWithin(value.observedMs, duration)) {
+    throw new BadRequestException('Invalid camera observation')
+  }
+  const { observedMs } = value
+  const readDirection = (direction: unknown) => {
+    if (!isRecord(direction) || !wholeWithin(direction.durationMs, observedMs)
+      || !wholeWithin(direction.count, direction.durationMs)
+      || (direction.count === 0 && direction.durationMs > 0)) {
+      throw new BadRequestException('Invalid camera direction')
+    }
+    return { count: direction.count, durationMs: direction.durationMs }
+  }
+  const sideways = readDirection(value.sideways)
+  const down = readDirection(value.down)
+  const up = readDirection(value.up)
+  if (sideways.durationMs + down.durationMs + up.durationMs > observedMs) {
+    throw new BadRequestException('Camera directions exceed observed time')
+  }
+  return observedMs > 0 ? { observedMs, sideways, down, up } : undefined
+}
+
+function addAttention(previous: AttentionReport | undefined, current: AttentionObservation): AttentionReport {
+  if (!previous) return { ...current, tasksObserved: 1 }
+  const observedMs = previous.observedMs + current.observedMs
+  if (observedMs > duration) throw new BadRequestException('Camera observations exceed attempt time')
+  const addDirection = (direction: GazeDirection) => ({
+    count: previous[direction].count + current[direction].count,
+    durationMs: previous[direction].durationMs + current[direction].durationMs,
+  })
+  return {
+    tasksObserved: previous.tasksObserved + 1,
+    observedMs,
+    sideways: addDirection('sideways'),
+    down: addDirection('down'),
+    up: addDirection('up'),
+  }
 }
 
 function looksLikeAudio(bytes: Buffer, mime: string): boolean {
@@ -117,6 +165,14 @@ export function dictationCredit(expected: string, actual: string): number {
   return Math.max(0, 1 - row[answer.length] / Math.max(1, reference.length))
 }
 
+function readAnalysis(value: unknown): Result['analysis'] {
+  if (!isRecord(value)) return undefined
+  const { strengths, priority, practice } = value
+  const valid = (field: unknown): field is string => typeof field === 'string' && field.length <= 500 && Boolean(field.trim())
+  if (!valid(strengths) || !valid(priority) || !valid(practice)) return undefined
+  return { strengths: strengths.trim(), priority: priority.trim(), practice: practice.trim() }
+}
+
 function parseGrade(value: unknown): Result {
   const hasLevel = (level: unknown): level is Level => levels.some(item => item === level)
   if (
@@ -135,7 +191,8 @@ function parseGrade(value: unknown): Result {
       || typeof score.feedback !== 'string'
     ) throw new Error('Invalid skill score')
   }
-  return value as Result
+  const analysis = readAnalysis(value.analysis)
+  return { level: value.level, basis: value.basis, skills: value.skills as Result['skills'], feedback: value.feedback, analysis }
 }
 
 @Injectable()
@@ -175,7 +232,7 @@ export class AssessmentService implements OnModuleDestroy {
     if (!session || Math.max(session.expiresAt, session.finalRetry?.until ?? 0) < now) {
       throw new GoneException('Attempt expired')
     }
-    const { taskId, value } = cameraCheckedBody(body)
+    const { taskId, value, attention } = cameraCheckedBody(body)
     if (typeof taskId !== 'string') throw new BadRequestException('Invalid task ID')
     const answer = readAnswer(value)
     const answerDigest = digest(answer)
@@ -188,24 +245,30 @@ export class AssessmentService implements OnModuleDestroy {
     if (session.grading || session.result) throw new ConflictException('Attempt is already being graded or completed')
     const task = this.task(session)
     if (task.id !== taskId) throw new ConflictException('Answer the current task')
+    // Text-entry activities are excluded because looking at the keyboard is expected.
+    const observation = task.kind === 'writing' || task.kind === 'dictation' ? undefined : readAttention(attention)
+    const observed = observation ? addAttention(session.attention, observation) : session.attention
 
     switch (task.kind) {
       case 'choice':
       case 'dictation':
         this.recordObjective(session, answer)
         break
-      case 'writing':
+      case 'writing': {
         if (typeof answer !== 'string') throw new BadRequestException('Invalid written response')
-        session.writing.push({ prompt: task.prompt, sample: answer })
+        const { context } = writing[session.position - objectiveCount]
+        session.writing.push({ taskId: task.id, prompt: task.prompt, sample: answer, context })
         break
+      }
       case 'speaking': {
         if (typeof answer !== 'object') throw new BadRequestException('Recording required')
-        const grading = this.recordAudio(session, task, answer, answerDigest, now)
+        const grading = this.recordAudio(session, task, answer, answerDigest, now, observed)
         if (grading) await grading
         break
       }
     }
 
+    session.attention = observed
     session.position += 1
     const response = this.snapshot(session)
     session.last = { taskId, answerDigest, response }
@@ -224,19 +287,19 @@ export class AssessmentService implements OnModuleDestroy {
       if (typeof answer !== 'string' || answer.length > 300) throw new BadRequestException('Invalid dictation')
       credit = dictationCredit(key, answer)
     }
-    session.objective.push({ level, skill: task.skill, credit })
+    session.objective.push({ level, skill: task.skill, credit, format: task.format ?? task.kind })
     if (session.objective.length === opening.length) {
       const score = session.objective.reduce((sum, item) => sum + item.credit, 0)
-      session.objectiveQuestions.push(...(score >= 4 ? challenge : foundation))
+      session.objectiveQuestions.push(...(score >= 4 ? challenge : foundation), ...vocabulary)
     }
   }
 
-  private recordAudio(session: Session, task: Task, answer: VoiceAnswer, answerDigest: string, receivedAt: number) {
+  private recordAudio(session: Session, task: Task, answer: VoiceAnswer, answerDigest: string, receivedAt: number, attention?: AttentionReport) {
     const final = session.position === total - 1
     if ((final && this.gradingCount >= 2) || this.retainedAudioChars + answer.audioBase64.length > maxRetainedAudioChars) {
       throw new ServiceUnavailableException('Grader busy')
     }
-    const context = speaking[session.position - openTaskIndex - writing.length].context
+    const context = speaking[session.position - objectiveCount - writing.length].context
     const sample = { prompt: task.prompt, ...answer, context }
     const evidenceChars = answer.audioBase64.length
     this.retainedAudioChars += evidenceChars
@@ -246,15 +309,16 @@ export class AssessmentService implements OnModuleDestroy {
       if (receivedAt <= session.expiresAt) {
         session.finalRetry = { taskId: task.id, answerDigest, until: session.expiresAt + resultRetention }
       }
-      return this.finishGrade(session, evidenceChars)
+      return this.finishGrade(session, evidenceChars, attention)
     }
   }
 
-  private async finishGrade(session: Session, evidenceChars: number) {
+  private async finishGrade(session: Session, evidenceChars: number, attention?: AttentionReport) {
     this.gradingCount += 1
     session.grading = true
     try {
-      session.result = await this.grade(session)
+      const result = await this.grade(session)
+      session.result = attention ? { ...result, attention } : result
       session.expiresAt = Date.now() + resultRetention
       session.finalRetry = undefined
       this.releaseEvidence(session)
@@ -286,9 +350,9 @@ export class AssessmentService implements OnModuleDestroy {
 
   private task(session: Session): Task {
     const { position } = session
-    if (position < openTaskIndex) return session.objectiveQuestions[position].task
-    if (position < openTaskIndex + writing.length) return writing[position - openTaskIndex]
-    return speaking[position - openTaskIndex - writing.length].task
+    if (position < objectiveCount) return session.objectiveQuestions[position].task
+    if (position < objectiveCount + writing.length) return writing[position - objectiveCount].task
+    return speaking[position - objectiveCount - writing.length].task
   }
 
   private snapshot(session: Session): Attempt {

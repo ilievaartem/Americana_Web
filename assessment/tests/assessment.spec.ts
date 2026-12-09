@@ -1,8 +1,8 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { classifyAttention } from '../app/attention'
-import type { Answer, Attempt } from '../shared/assessment'
+import { classifyAttention, createAttentionTracker } from '../app/attention'
+import type { Answer, Attempt, AttentionObservation } from '../shared/assessment'
 
 const route = '/english-assessment/'
 const api = route + 'api/attempts/'
@@ -12,13 +12,22 @@ const expectedAnswers: Record<string, number | string> = {
   'read-h1': 1, 'read-h2': 3, 'read-h3': 2,
   'listen-h1': 'He gave the discussion up with a slight shrug of the shoulders.',
   'listen-h2': 0, 'listen-h3': 'The suggestion he had laughed at was not so entirely foolish as he had been pleased to consider it.',
+  'read-odd-word': 2, 'read-word-context': 1, 'read-real-word': 3,
   'write-email': 'Hello, I registered for the evening course, but my manager has changed my shifts. I now work on Tuesday evenings. Could I move to a different group? I am available on Mondays or Thursdays after six. Thank you for your help. I look forward to hearing from you.',
   'write-opinion': 'I think turning some parking spaces into small parks would make our town more pleasant. For example, parents could sit near the library while children wait for their activities. More trees would provide shade during hot weather, and visitors could spend more time on the street. However, people who cannot walk far might find it harder to visit local shops. I would keep accessible parking near the busiest places and try the change on just one street to learn what works.',
+  'write-photo': 'Several passengers are waiting at a railway station under a high arched roof. In the foreground, two people are talking beside a small rolling suitcase. Other travellers are walking toward the end of the platform. The railway tracks curve away on the right, and daylight comes through the large windows ahead. A departure board and a clock hang above the waiting area. A train might arrive shortly.',
 }
 
-async function submit(request: APIRequestContext, attempt: Attempt, value: Answer) {
+const observedGaze = {
+  observedMs: 2600,
+  sideways: { count: 1, durationMs: 2100 },
+  down: { count: 0, durationMs: 0 },
+  up: { count: 0, durationMs: 0 },
+} satisfies AttentionObservation
+
+async function submit(request: APIRequestContext, attempt: Attempt, value: Answer, attention?: AttentionObservation) {
   return request.post(api + attempt.id + '/answer/', {
-    data: { taskId: attempt.task!.id, value, cameraReady: true },
+    data: { taskId: attempt.task!.id, value, cameraReady: true, attention },
     timeout: process.env.ASSESSMENT_CHECK_AI ? 240_000 : 25_000,
   })
 }
@@ -35,10 +44,28 @@ test('distinguishes gaze directions and a normal blink', () => {
   })
 
   expect(classifyAttention(sample([]))).toBe('center')
-  expect(classifyAttention(sample(['eyeLookInLeft', 'eyeLookOutRight']))).toBe('away')
+  expect(classifyAttention(sample(['eyeLookInLeft', 'eyeLookOutRight']))).toBe('sideways')
+  expect(classifyAttention(sample(['eyeLookDownLeft', 'eyeLookDownRight']))).toBe('down')
+  expect(classifyAttention(sample(['eyeLookUpLeft', 'eyeLookUpRight']))).toBe('up')
   expect(classifyAttention(sample(['eyeBlinkLeft']))).toBe('blink')
   expect(classifyAttention(sample([], []))).toBe('missing')
   expect(classifyAttention(sample([], [landmarks, landmarks]))).toBe('multiple')
+})
+
+test('counts sustained directional episodes without counting interruptions or brief glances', () => {
+  const tracker = createAttentionTracker()
+  for (let now = 0; now <= 2200; now += 220) tracker.sample('sideways', now)
+  expect(tracker.snapshot().sideways).toEqual({ count: 1, durationMs: 2200 })
+
+  tracker.interrupt()
+  for (let now = 10_000; now <= 11_320; now += 220) tracker.sample('down', now)
+  tracker.sample('missing', 11_540)
+  for (let now = 11_760; now <= 13_080; now += 220) tracker.sample('down', now)
+  expect(tracker.snapshot().down).toEqual({ count: 0, durationMs: 0 })
+
+  for (let now = 13_300; now <= 15_280; now += 220) tracker.sample('up', now)
+  expect(tracker.snapshot().up).toEqual({ count: 1, durationMs: 1980 })
+  expect(tracker.snapshot().observedMs).toBeLessThan(8000)
 })
 
 function speakingFixture(taskId: string) {
@@ -51,7 +78,7 @@ test('requires camera readiness and never exposes the answer key', async ({ requ
   const started = await request.post(api, { data: { cameraReady: true } })
   expect(started.ok()).toBe(true)
   const attempt = await started.json() as Attempt
-  expect(attempt.total).toBe(16)
+  expect(attempt.total).toBe(20)
   expect(attempt.task).toMatchObject({ kind: 'choice', skill: 'reading' })
   expect(attempt.task).not.toHaveProperty('key')
   expect(attempt.task).not.toHaveProperty('answer')
@@ -59,22 +86,27 @@ test('requires camera readiness and never exposes the answer key', async ({ requ
   const value = expectedAnswers[attempt.task!.id]
   expect((await request.post(endpoint, { data: { taskId: attempt.task!.id, value, cameraReady: false } })).ok()).toBe(false)
   expect((await submit(request, attempt, 17)).status()).toBe(400)
+  const invalidGaze = { ...observedGaze, sideways: { count: 1, durationMs: observedGaze.observedMs + 1 } }
+  expect((await submit(request, attempt, value, invalidGaze)).status()).toBe(400)
   const first = await submit(request, attempt, value)
   expect(first.ok()).toBe(true)
   const replay = await submit(request, attempt, value)
   expect(await replay.json()).toEqual(await first.json())
 })
 
-test('scores two written and two recorded answers alongside reading and listening', async ({ request }) => {
+test('scores all 20 tasks and summarizes accepted gaze observations once', async ({ request }) => {
   if (process.env.ASSESSMENT_CHECK_AI) test.setTimeout(265_000)
   const started = await request.post(api, { data: { cameraReady: true } })
   expect(started.ok()).toBe(true)
   let attempt = await started.json() as Attempt
   const counts = { reading: 0, listening: 0, writing: 0, speaking: 0 }
+  const formats = new Set<string>()
 
   while (attempt.task) {
     const task = attempt.task
+    const first = attempt.position === 1
     counts[task.skill] += 1
+    if (task.format) formats.add(task.format)
     if (task.audioSrc) {
       expect(task).not.toHaveProperty('transcript')
       const clip = await request.get(route.slice(0, -1) + task.audioSrc)
@@ -82,6 +114,7 @@ test('scores two written and two recorded answers alongside reading and listenin
       expect((await clip.body()).subarray(0, 4).toString()).toBe('RIFF')
     }
     if (task.imageSrc) {
+      expect(task).not.toHaveProperty('context')
       const photo = await request.get(route.slice(0, -1) + task.imageSrc)
       expect(photo.ok()).toBe(true)
       expect(photo.headers()['content-type']).toContain('image/webp')
@@ -93,12 +126,18 @@ test('scores two written and two recorded answers alongside reading and listenin
     if (task.kind === 'speaking' && counts.speaking === 1) {
       expect((await submit(request, attempt, { audioBase64: 'ZHVtbXk=', mimeType: 'audio/x-invalid' })).status()).toBe(400)
     }
-    const response = await submit(request, attempt, value)
+    if (first) await new Promise(resolve => setTimeout(resolve, observedGaze.observedMs))
+    const attention = first || task.kind === 'writing' || task.kind === 'dictation' ? observedGaze : undefined
+    const response = await submit(request, attempt, value, attention)
     expect(response.ok(), await response.text()).toBe(true)
-    attempt = await response.json() as Attempt
+    const next = await response.json() as Attempt
+    if (first) expect(await (await submit(request, attempt, value, attention)).json()).toEqual(next)
+    attempt = next
   }
 
-  expect(counts).toEqual({ reading: 6, listening: 6, writing: 2, speaking: 2 })
+  expect(counts).toEqual({ reading: 9, listening: 6, writing: 3, speaking: 2 })
+  expect(formats).toEqual(new Set(['odd-word', 'word-in-context', 'real-word', 'photo-description']))
+  expect(attempt.result?.attention).toEqual({ ...observedGaze, tasksObserved: 1 })
   expect(attempt.result?.level).toMatch(/^[ABC][12]$/)
   expect(attempt.result?.skills.reading.score).toBe(100)
   expect(attempt.result?.skills.listening.score).toBe(100)
@@ -106,6 +145,11 @@ test('scores two written and two recorded answers alongside reading and listenin
     expect(attempt.result?.basis).toBe('ai')
     expect(attempt.result?.skills.writing.level).toMatch(/^[ABC][12]$/)
     expect(attempt.result?.skills.speaking.level).toMatch(/^[ABC][12]$/)
+    expect(attempt.result?.analysis).toEqual({
+      strengths: expect.stringMatching(/[А-Яа-яІіЇїЄєҐґ]/u),
+      priority: expect.stringMatching(/[А-Яа-яІіЇїЄєҐґ]/u),
+      practice: expect.stringMatching(/[А-Яа-яІіЇїЄєҐґ]/u),
+    })
   }
 })
 
@@ -127,6 +171,7 @@ test('camera permission is required and the entry page fits mobile and desktop',
   const credits = await page.request.get(route + 'credits/')
   expect(credits.ok()).toBe(true)
   expect(await credits.text()).toContain('Shixart1985')
+  expect(await credits.text()).toContain('Kristoffer Trolle')
   if (process.env.ASSESSMENT_SCREENSHOTS) await page.screenshot({ path: testInfo.outputPath('intro.png'), scale: 'css', animations: 'disabled' })
   await prepare(page)
   await expect(page.getByRole('button', { name: 'Почати тест', exact: true })).toBeDisabled()
@@ -136,7 +181,7 @@ test('camera permission is required and the entry page fits mobile and desktop',
 test('completes the browser flow with live face analysis and records speech', async ({ page }, testInfo) => {
   const portrait = process.env.ASSESSMENT_QA_PORTRAIT
   test.skip(!portrait, 'Requires the MediaPipe test portrait and network access to the model')
-  test.setTimeout(115_000)
+  test.setTimeout(process.env.ASSESSMENT_CHECK_AI ? 280_000 : 115_000)
   await page.route('**/qa-face.jpg', response => response.fulfill({ path: portrait, contentType: 'image/jpeg' }))
   await page.addInitScript(() => {
     let blank = false
@@ -194,7 +239,8 @@ test('completes the browser flow with live face analysis and records speech', as
 
   while (attempt.task) {
     const task = attempt.task
-    const next = page.getByRole('button', { name: attempt.position === attempt.total ? 'Отримати результат' : 'Далі', exact: true })
+    const last = attempt.position === attempt.total
+    const next = page.getByRole('button', { name: last ? 'Отримати результат' : 'Далі', exact: true })
     if (task.audioSrc) {
       const clip = page.locator('audio[aria-label="Аудіо завдання"]')
       await expect.poll(() => clip.evaluate(element => (element as HTMLAudioElement).duration)).toBeGreaterThan(0)
@@ -202,6 +248,7 @@ test('completes the browser flow with live face analysis and records speech', as
     if (task.options) {
       await page.getByRole('radio').nth(Number(expectedAnswers[task.id])).check()
       if (attempt.position === 1) {
+        await page.waitForTimeout(700)
         await page.evaluate(() => document.dispatchEvent(new Event('qa:blank-camera')))
         await expect(next).toBeDisabled({ timeout: 7_000 })
         await page.evaluate(() => document.dispatchEvent(new Event('qa:restore-camera')))
@@ -214,9 +261,14 @@ test('completes the browser flow with live face analysis and records speech', as
       if (task.imageSrc && process.env.ASSESSMENT_SCREENSHOTS) await page.screenshot({ path: testInfo.outputPath('speaking.png'), scale: 'css', animations: 'disabled' })
     } else {
       await page.getByRole('textbox').fill(String(expectedAnswers[task.id]))
+      if (task.format === 'photo-description') {
+        await expect(page.locator('img[src$="/station-platform.webp"]')).toBeVisible()
+        if (process.env.ASSESSMENT_SCREENSHOTS) await page.screenshot({ path: testInfo.outputPath('photo-writing.png'), scale: 'css', animations: 'disabled' })
+      }
     }
     await expect(next).toBeEnabled({ timeout: 10_000 })
-    const sent = page.waitForResponse(response => response.url().endsWith('/answer/') && response.request().method() === 'POST')
+    const sent = page.waitForResponse(response => response.url().endsWith('/answer/') && response.request().method() === 'POST',
+      { timeout: last && process.env.ASSESSMENT_CHECK_AI ? 240_000 : 30_000 })
     await next.click()
     const answerResponse = await sent
     expect(answerResponse.ok(), await answerResponse.text()).toBe(true)
@@ -224,6 +276,10 @@ test('completes the browser flow with live face analysis and records speech', as
   }
 
   await expect(page.getByText('Ваш орієнтовний рівень', { exact: false })).toBeVisible()
+  await expect(page.getByTestId('attention-report')).toBeVisible()
+  await expect(page.getByTestId('attention-sideways')).toBeVisible()
+  expect(attempt.result?.attention?.sideways.count).toBe(0)
+  if (process.env.ASSESSMENT_CHECK_AI) await expect(page.getByTestId('analysis-report')).toBeVisible()
   await expect(page.locator('video')).toHaveCount(0)
   if (process.env.ASSESSMENT_SCREENSHOTS) await page.screenshot({ path: testInfo.outputPath('result.png'), scale: 'css', animations: 'disabled' })
 })

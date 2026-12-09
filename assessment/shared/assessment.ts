@@ -15,11 +15,20 @@ export type Task = {
   imageAlt?: string
   guidance?: string
   options?: string[]
+  format?: 'odd-word' | 'word-in-context' | 'real-word' | 'photo-description'
 }
 
 export type VoiceAnswer = { audioBase64: string; mimeType: string }
 export type Answer = number | string | VoiceAnswer
 export const maxVoiceBytes = 1024 * 1024
+
+export const gazeDirections = ['sideways', 'down', 'up'] as const
+export type GazeDirection = typeof gazeDirections[number]
+export type AttentionObservation = {
+  observedMs: number
+} & Record<GazeDirection, { count: number; durationMs: number }>
+export type AttentionReport = AttentionObservation & { tasksObserved: number }
+export type AssessmentAnalysis = { strengths: string; priority: string; practice: string }
 
 export type SkillResult = { level: Level | null; score: number | null; feedback: string }
 export type Result = {
@@ -27,6 +36,8 @@ export type Result = {
   basis: 'ai' | 'partial'
   skills: Record<Skill, SkillResult>
   feedback: string
+  analysis?: AssessmentAnalysis | null
+  attention?: AttentionReport
 }
 export type Attempt = {
   id: string

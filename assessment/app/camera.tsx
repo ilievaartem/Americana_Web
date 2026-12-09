@@ -2,24 +2,29 @@
 
 import { useEffect, useRef } from 'react'
 import type { FaceLandmarker } from '@mediapipe/tasks-vision'
-import { classifyAttention, type CameraSignal } from './attention'
+import { classifyAttention, maxSampleGapMs, sustainedGazeMs, type CameraSignal } from './attention'
 
-export type CameraStatus = 'off' | 'loading' | 'center' | 'away' | 'missing' | 'multiple' | 'stalled' | 'failed'
+export type CameraStatus = Exclude<CameraSignal, 'blink'> | 'off' | 'loading' | 'closed' | 'stalled' | 'failed'
 export const cameraMessages: Record<CameraStatus, string> = {
   off: 'Камера вимкнена',
   loading: 'Перевіряємо зображення…',
   center: 'Обличчя в кадрі',
-  away: 'Поверніть погляд до екрана.',
+  sideways: 'Поверніть погляд до екрана.',
+  down: 'Підніміть погляд до екрана.',
+  up: 'Опустіть погляд до екрана.',
+  closed: 'Розплющте очі й погляньте на екран.',
   missing: 'Розмістіть обличчя в межах кадру.',
   multiple: 'Залиште в кадрі лише одну людину.',
   stalled: 'Відео перервано. Перевірте, чи камера працює.',
   failed: 'Аналіз камери недоступний. Перевірте підключення й повторіть.',
 }
 
-export function Camera({ stream, status, onStatus }: {
+export function Camera({ stream, status, allowDown, onStatus, onSample }: {
   stream: MediaStream | null
   status: CameraStatus
+  allowDown: boolean
   onStatus: (value: CameraStatus) => void
+  onSample: (value: CameraSignal | null, now: number) => void
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
 
@@ -38,8 +43,8 @@ export function Camera({ stream, status, onStatus }: {
     const suspend = () => {
       pending = null
       blinkSince = null
-      lastFrameTime = -1
       lastSample = performance.now()
+      onSample(null, lastSample)
       onStatus('stalled')
     }
 
@@ -85,15 +90,20 @@ export function Camera({ stream, status, onStatus }: {
             if (now - lastSample > 1600) suspend()
             return
           }
+          if (now - lastSample > maxSampleGapMs) {
+            pending = null
+            blinkSince = null
+          }
           lastSample = now
           lastFrameTime = video.currentTime
           try {
             const signal = classifyAttention(model.detectForVideo(video, now))
+            onSample(signal, now)
             if (signal === 'blink') {
               blinkSince ??= now
-              if (now - blinkSince >= 1900) {
+              if (now - blinkSince >= sustainedGazeMs) {
                 pending = null
-                onStatus('away')
+                onStatus('closed')
               }
               return
             }
@@ -102,10 +112,11 @@ export function Camera({ stream, status, onStatus }: {
               pending = signal
               pendingSince = now
             }
-            const hold = signal === 'center' ? 650 : signal === 'away' ? 1900 : 1100
+            const hold = signal === 'center' ? 650 : signal === 'missing' || signal === 'multiple' ? 1100 : sustainedGazeMs
             if (now - pendingSince >= hold) onStatus(signal)
           } catch {
             window.clearInterval(ticker)
+            onSample(null, now)
             onStatus('failed')
           }
         }, 220)
@@ -123,7 +134,7 @@ export function Camera({ stream, status, onStatus }: {
       video.srcObject = null
       model?.close()
     }
-  }, [stream, onStatus])
+  }, [stream, onStatus, onSample])
 
   return <aside className="camera" aria-label="Перевірка камери">
     <div className="camera-heading"><strong>Камера</strong><span>Локальний перегляд</span></div>
@@ -136,6 +147,8 @@ export function Camera({ stream, status, onStatus }: {
           </svg>
         </div>}
     </div>
-    <p data-testid="camera-status" data-status={status} role="status">{cameraMessages[status]}</p>
+    <p data-testid="camera-status" data-status={status} data-ready={status === 'center' || allowDown && status === 'down'} role="status">
+      {allowDown && status === 'down' ? 'Погляд униз під час введення' : cameraMessages[status]}
+    </p>
   </aside>
 }

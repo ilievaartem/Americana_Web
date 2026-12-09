@@ -1,19 +1,40 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import type { Answer, Attempt, Result, Task, VoiceAnswer } from '../shared/assessment'
+import { gazeDirections, type Answer, type Attempt, type Result, type Task, type VoiceAnswer } from '../shared/assessment'
+import { createAttentionTracker, type CameraSignal } from './attention'
 import { Camera, type CameraStatus } from './camera'
 import { Recorder } from './recorder'
 
 const basePath = '/english-assessment'
 const skills = { reading: 'Читання', listening: 'Аудіювання', writing: 'Письмо', speaking: 'Говоріння' } as const
 const skillList = Object.keys(skills) as (keyof typeof skills)[]
+const exerciseLabels = {
+  'odd-word': 'Зайве слово',
+  'word-in-context': 'Слово в контексті',
+  'real-word': 'Розпізнавання слів',
+  'photo-description': 'Опис фото',
+} as const
 const exerciseFormats = [
-  ['Читання', 'Прочитайте текст і виберіть відповідь.'],
+  ['Читання', 'Знайдіть зайве слово, доповніть речення та дайте відповіді за текстом.'],
   ['Аудіювання', 'Прослухайте уривки та запишіть почуте.'],
-  ['Письмо', 'Напишіть дві короткі відповіді англійською.'],
+  ['Письмо', 'Напишіть коротке повідомлення, висловіть думку й опишіть фото.'],
   ['Говоріння', 'Опишіть фото й запишіть відповідь на запитання.'],
 ]
+const directions = { sideways: 'Вбік', down: 'Униз', up: 'Угору' }
+const episodePlural = new Intl.PluralRules('uk')
+const episodeForms: Partial<Record<Intl.LDMLPluralRule, string>> = { one: 'епізод', few: 'епізоди' }
+
+function isTypedTask(task: Task) {
+  return task.kind === 'writing' || task.kind === 'dictation'
+}
+
+function durationLabel(milliseconds: number) {
+  const seconds = Math.floor(milliseconds / 1000)
+  if (milliseconds > 0 && seconds === 0) return 'менше ніж 1 с'
+  if (seconds < 60) return seconds + ' с'
+  return Math.floor(seconds / 60) + ' хв ' + seconds % 60 + ' с'
+}
 
 async function post(path: string, data: object): Promise<Attempt> {
   const response = await fetch(basePath + '/api' + path, {
@@ -54,7 +75,7 @@ function Question({ task, busy, blocked, stream, last, onAnswer }: {
   const [audioError, setAudioError] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)
   const words = draft.trim().split(/\s+/).filter(Boolean).length
-  const textAnswer = task.kind === 'writing' || task.kind === 'dictation'
+  const textAnswer = isTypedTask(task)
   const answer = task.kind === 'choice' ? choice : task.kind === 'speaking' ? voice : draft.trim() || null
 
   useEffect(() => { heading.current?.focus({ preventScroll: true }) }, [])
@@ -64,15 +85,15 @@ function Question({ task, busy, blocked, stream, last, onAnswer }: {
     if (!busy && !blocked && answer !== null) onAnswer(answer)
   }
 
-  return <form className="question content-transition" onSubmit={submit}>
-    <p className="section-label">{skills[task.skill]}</p>
+  return <form className="question content-transition" data-format={task.format} onSubmit={submit}>
+    <p className="section-label">{skills[task.skill]}{task.format && ' · ' + exerciseLabels[task.format]}</p>
     <h1 ref={heading} tabIndex={-1} lang="en">{task.prompt}</h1>
     {task.guidance && <p className="form-note">{task.guidance}</p>}
     {task.passage && <p className="passage" lang="en">{task.passage}</p>}
     {task.imageSrc && (
       // The image is a local assessment prompt with no network dependency.
       // eslint-disable-next-line @next/next/no-img-element
-      <img className="task-image" src={basePath + task.imageSrc} alt={task.imageAlt ?? 'Фото для завдання'} />
+      <img className="task-image" data-testid="task-image" src={basePath + task.imageSrc} alt={task.imageAlt ?? 'Фото для завдання'} />
     )}
     {task.audioSrc && <div className="audio-prompt">
       <audio controls controlsList="nodownload" preload="metadata" src={basePath + task.audioSrc} aria-label="Аудіо завдання" onError={() => setAudioError(true)} />
@@ -124,9 +145,39 @@ function Report({ result, reset }: { result: Result; reset: () => void }) {
         </div>
       })}
     </dl>
-    <div className="feedback"><h2>Що практикувати далі</h2><p>{result.feedback}</p></div>
+    <section className="feedback" aria-labelledby="analysis-heading" data-testid="analysis-report">
+      <h2 id="analysis-heading">Аналіз відповідей</h2>
+      {result.analysis ? <dl className="analysis-list">
+        <div><dt>Що вдалося</dt><dd>{result.analysis.strengths}</dd></div>
+        <div><dt>Над чим попрацювати</dt><dd>{result.analysis.priority}</dd></div>
+        <div><dt>Вправа для практики</dt><dd>{result.analysis.practice}</dd></div>
+      </dl> : <p>{result.feedback}</p>}
+    </section>
+    <AttentionDetails attention={result.attention} />
     <p className="fine">Результат допомагає підібрати курс за шкалою CEFR. У говорінні оцінюються зміст і мовні засоби за розшифровкою. Вимова потребує окремої перевірки.</p>
     <button className="secondary" onClick={reset}>Пройти ще раз</button>
+  </section>
+}
+
+function AttentionDetails({ attention }: { attention: Result['attention'] }) {
+  return <section className="attention-report" aria-labelledby="attention-heading" data-testid="attention-report">
+    <h2 id="attention-heading">Спостереження за поглядом</h2>
+    {attention ? <>
+      <p className="fine">
+        Час спостереження {durationLabel(attention.observedMs)} · Завдань {attention.tasksObserved}
+      </p>
+      <dl className="attention-list">
+        {gazeDirections.map(direction => {
+          const { count, durationMs } = attention[direction]
+          const episodes = episodeForms[episodePlural.select(count)] ?? 'епізодів'
+          return <div key={direction} data-testid={'attention-' + direction}>
+            <dt>{directions[direction]}</dt>
+            <dd><strong>{count} {episodes}</strong><span>{durationLabel(durationMs)}</span></dd>
+          </div>
+        })}
+      </dl>
+    </> : <p className="fine">Бракує даних камери для підсумку.</p>}
+    <p className="fine">Підраховано епізоди від 1,9 с поза завданнями з введенням тексту. Напрямок приблизний і залежить від освітлення та кута камери. Рівень визначається за мовними відповідями.</p>
   </section>
 }
 
@@ -141,7 +192,7 @@ function Intro({ onContinue }: { onContinue: () => void }) {
         <p className="requirements">Знадобляться камера й мікрофон</p>
       </div>
       <aside className="exam-brief" aria-labelledby="format-title">
-        <div className="brief-meta"><span>16 завдань</span><span>До 35 хвилин</span></div>
+        <div className="brief-meta"><span>20 завдань</span><span>До 35 хвилин</span></div>
         <h2 id="format-title">Що є в тесті</h2>
         <dl>{exerciseFormats.map(([name, description]) => <div key={name}>
           <dt>{name}</dt><dd>{description}</dd>
@@ -166,13 +217,21 @@ export function Assessment() {
   const streamRef = useRef<MediaStream | null>(null)
   const deviceGeneration = useRef(0)
   const inFlight = useRef(false)
+  const attentionTracker = useRef<ReturnType<typeof createAttentionTracker> | null>(null)
   const setupHeading = useRef<HTMLHeadingElement>(null)
 
   const id = attempt?.id
   const complete = Boolean(attempt?.result)
-  const ready = Boolean(stream?.active && cameraStatus === 'center' && microphoneReady && !pausedByTab)
+  const allowDown = attempt?.task ? isTypedTask(attempt.task) : false
+  const gazeReady = cameraStatus === 'center' || allowDown && cameraStatus === 'down'
+  const ready = Boolean(stream?.active && gazeReady && microphoneReady && !pausedByTab)
+  const sampleAttention = useCallback((signal: CameraSignal | null, now: number) => {
+    if (signal === null || inFlight.current) attentionTracker.current?.interrupt()
+    else attentionTracker.current?.sample(signal, now)
+  }, [])
   const stop = useCallback(() => {
     ++deviceGeneration.current
+    attentionTracker.current?.interrupt()
     streamRef.current?.getTracks().forEach(track => track.stop())
     streamRef.current = null
   }, [])
@@ -253,9 +312,15 @@ export function Assessment() {
     setBusy(true)
     setError('')
     try {
+      const observation = attentionTracker.current?.snapshot()
+      attentionTracker.current?.interrupt()
       const next = attempt?.task && value !== undefined
-        ? await post('/attempts/' + attempt.id + '/answer/', { taskId: attempt.task.id, value, cameraReady: true })
+        ? await post('/attempts/' + attempt.id + '/answer/', {
+          taskId: attempt.task.id, value, cameraReady: true,
+          attention: observation?.observedMs ? observation : undefined,
+        })
         : await post('/attempts/', { cameraReady: true })
+      attentionTracker.current = next.task && !isTypedTask(next.task) ? createAttentionTracker() : null
       if (next.result) resetEquipment()
       setAttempt(next)
     } catch (failure) {
@@ -268,6 +333,7 @@ export function Assessment() {
 
   function reset() {
     resetEquipment()
+    attentionTracker.current = null
     setAttempt(null)
     setSetup(false)
     setConsent(false)
@@ -297,15 +363,15 @@ export function Assessment() {
           <h1 ref={setupHeading} tabIndex={-1}>Перевірте камеру й мікрофон</h1>
           <ul className="rules">
             <li>Сідайте так, щоб обличчя було добре освітлене.</li>
-            <li>Дивіться на екран, залишайтеся в цій вкладці й відповідайте самостійно.</li>
+            <li>Залишайтеся в цій вкладці й відповідайте самостійно. Під час набору тексту можна дивитися на клавіатуру.</li>
             <li>Після перевірки з’явиться кнопка початку. Таймер стартує разом із завданнями.</li>
           </ul>
           <label className="consent"><input type="checkbox" checked={consent} disabled={deviceBusy || busy} onChange={event => {
             setConsent(event.target.checked)
             if (!event.target.checked) resetEquipment()
           }} /><span>
-            <strong>Погоджуюся на перевірку камери й обробку голосових відповідей</strong>
-            <span>Кадри аналізуються у браузері. На сервер надсилаються відповіді, включно з голосовими записами.</span>
+            <strong>Погоджуюся на перевірку камери й обробку відповідей</strong>
+            <span>Кадри камери аналізуються у браузері. На сервер надсилаються відповіді, голосові записи й підрахунки рухів погляду.</span>
           </span></label>
           <div className="actions">
             <button type="button" className="secondary" disabled={!consent || deviceBusy || busy} onClick={connect}>
@@ -328,7 +394,7 @@ export function Assessment() {
         <button type="button" className="text-button back" disabled={busy} onClick={reset}>{attempt ? 'Завершити спробу' : 'Повернутися до опису'}</button>
       </div>
       <div className="equipment">
-        <Camera stream={stream} status={cameraStatus} onStatus={setCameraStatus} />
+        <Camera stream={stream} status={cameraStatus} allowDown={allowDown} onStatus={setCameraStatus} onSample={sampleAttention} />
         <p className="mic-status" data-ready={microphoneReady} data-testid="microphone-status">
           <strong>Мікрофон</strong><span>{microphoneReady ? 'Підключено' : 'Не підключено'}</span>
         </p>

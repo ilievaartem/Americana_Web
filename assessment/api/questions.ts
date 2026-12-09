@@ -65,11 +65,37 @@ export const challenge = [
   dictation('listen-h3', 'C1'),
 ]
 
-export const writing: Task[] = [
-  { id: 'write-email', kind: 'writing', skill: 'writing', guidance: '50–90 слів',
-    prompt: 'You signed up for an evening course, but your work schedule has changed. Write to the school. Explain the problem, ask for a different time, and suggest two possible days.' },
-  { id: 'write-opinion', kind: 'writing', skill: 'writing', guidance: '100–160 слів',
-    prompt: 'Some towns are replacing car parking spaces with seating and trees. Do you think this is a good idea where you live? Give reasons, an example, and one possible drawback.' },
+export const vocabulary: ObjectiveQuestion[] = [
+  { task: {
+    id: 'read-odd-word', kind: 'choice', skill: 'reading', format: 'odd-word',
+    prompt: 'Which word does not belong with the others?',
+    options: ['April', 'June', 'Saturday', 'October'],
+  }, level: 'A1', key: 2 },
+  { task: {
+    id: 'read-word-context', kind: 'choice', skill: 'reading', format: 'word-in-context',
+    passage: 'The new timetable is flexible: if the late train is full, passengers can take an earlier one with the same ticket.',
+    prompt: 'What does “flexible” mean in this sentence?',
+    options: ['It changes every hour.', 'It allows people to change their plans.', 'It costs extra to use.', 'It applies only to one train.'],
+  }, level: 'B1', key: 1 },
+  { task: {
+    id: 'read-real-word', kind: 'choice', skill: 'reading', format: 'real-word',
+    prompt: 'Which of these is a real English word?',
+    options: ['sharven', 'drinnel', 'gomble', 'reliable'],
+  }, level: 'A2', key: 3 },
+]
+
+export const writing: Array<{ task: Task; context?: string }> = [
+  { task: { id: 'write-email', kind: 'writing', skill: 'writing', guidance: '50–90 слів',
+    prompt: 'You signed up for an evening course, but your work schedule has changed. Write to the school. Explain the problem, ask for a different time, and suggest two possible days.' } },
+  { task: { id: 'write-opinion', kind: 'writing', skill: 'writing', guidance: '100–160 слів',
+    prompt: 'Some towns are replacing car parking spaces with seating and trees. Do you think this is a good idea where you live? Give reasons, an example, and one possible drawback.' } },
+  { task: {
+    id: 'write-photo', kind: 'writing', skill: 'writing', format: 'photo-description',
+    prompt: 'Describe the photograph for someone who cannot see it. Mention at least two details you can see, then explain what you think might happen next.',
+    imageSrc: '/media/station-platform.webp',
+    imageAlt: 'Фотографія залізничної платформи для письмового опису.',
+    guidance: '50–90 слів',
+  }, context: 'People stand, talk, and walk along a railway platform. A dark rolling suitcase, curved tracks, a tall arched roof, signs, a clock, and a timetable display are visible. Accept plausible descriptions, alternative observed details, and clearly signalled inferences about what may happen next. No fixed phrasing is required.' },
 ]
 
 export const speaking: Array<{ task: Task; context?: string }> = [

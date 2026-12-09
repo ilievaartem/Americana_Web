@@ -98,6 +98,7 @@ audio { width: min(100%, 28rem); display: block; }
 .is-recording { color: white; border-color: var(--red); background: var(--red); }
 .is-recording:hover:not(:disabled) { color: white; background: #882032; }
 .task-image { display: block; margin-top: 1rem; width: min(100%, 36rem); height: auto; }
+.question[data-format=photo-description] .task-image { width: min(100%, 23rem, 55svh); }
 .text-button { padding: .4rem .08rem; border: 0; font-weight: 690; background: transparent; color: var(--navy); text-decoration: underline; text-underline-offset: .15em; }
 .text-button:hover:not(:disabled) { color: var(--red); }
 .back { margin-top: 1rem; }
@@ -114,8 +115,8 @@ audio { width: min(100%, 28rem); display: block; }
 .viewfinder video { width: 100%; height: 100%; display: block; object-fit: cover; transform: scaleX(-1); }
 .camera-placeholder { position: absolute; inset: 0; display: grid; place-items: center; color: #dce5f6; }
 .camera p { margin: .65rem 0 0; color: var(--muted); font-size: .875rem; line-height: 1.38; }
-.camera p[data-status=center], .mic-status[data-ready=true] span { color: #14633d; }
-.camera p:is([data-status=away], [data-status=missing], [data-status=stalled], [data-status=multiple], [data-status=failed]) { color: #882032; }
+.camera p[data-ready=true], .mic-status[data-ready=true] span { color: #14633d; }
+.camera p[data-ready=false]:is([data-status=sideways], [data-status=down], [data-status=up], [data-status=closed], [data-status=missing], [data-status=stalled], [data-status=multiple], [data-status=failed]) { color: #882032; }
 .mic-status { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .35rem; padding: .65rem .75rem; border: 1px solid var(--line); font-size: .875rem; color: var(--muted); margin: 0; }
 .notice, .error { margin: 0 0 1rem; border-inline-start: 3px solid var(--red); padding: .65rem .8rem; background: #fcf0f0; color: #852336; }
 .error { margin: 1rem 0 0; }
@@ -130,7 +131,16 @@ audio { width: min(100%, 28rem); display: block; }
 .score-list dd { display: flex; align-items: baseline; flex-wrap: wrap; gap: .6rem; margin: .3rem 0 0; }
 .score-list dd span, .skill-feedback { font-size: .875rem; color: var(--muted); line-height: 1.5; }
 .feedback { background: var(--blue-wash); padding: 1rem; }
-.feedback h2 { margin: 0; font-size: 1rem; }
+.feedback h2, .attention-report h2 { margin: 0; font-size: 1.1rem; }
+.analysis-list { display: grid; gap: .8rem; margin: .8rem 0 0; }
+.analysis-list dt { font-weight: 730; }
+.analysis-list dd { margin: .18rem 0 0; color: var(--muted); line-height: 1.6; }
+.attention-report { margin-top: 1.2rem; padding: 1rem; border: 1px solid var(--line); }
+.attention-report .fine { margin: .55rem 0 0; }
+.attention-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); gap: .55rem; margin: .7rem 0; }
+.attention-list > div { background: var(--blue-wash); padding: .55rem .65rem; }
+.attention-list dd { margin: .18rem 0 0; }
+.attention-list dd span { margin-inline-start: .45rem; color: var(--muted); font-size: .82rem; }
 footer { display: flex; justify-content: space-between; gap: .55rem; border-top: 1px solid var(--line); padding-block: .9rem 1.25rem; color: var(--muted); font-size: .875rem; }
 .content-transition { animation: enter 190ms ease-out both; }
 @keyframes enter { from { opacity: .2; transform: translateY(3px); } to { opacity: 1; transform: none; } }
