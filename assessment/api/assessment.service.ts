@@ -9,6 +9,9 @@ import {
 import { createHash, randomUUID } from 'node:crypto'
 import {
   levels,
+  clipboardActions,
+  exitReasons,
+  gazeDirections,
   maxVoiceBytes,
   skills,
   type Answer,
@@ -23,6 +26,7 @@ import {
   type VoiceAnswer,
 } from '../shared/assessment'
 import { challenge, foundation, opening, speaking, vocabulary, writing, type ObjectiveQuestion } from './questions'
+import { ReviewStore } from './review.store'
 
 type ObjectiveEvidence = { level: Level; skill: ObjectiveSkill; credit: number; format: NonNullable<Task['format']> | Task['kind'] }
 type WrittenEvidence = { taskId: string; prompt: string; sample: string; context?: string }
@@ -36,6 +40,7 @@ type Session = {
   speaking: SpokenEvidence[]
   position: number
   grading: boolean
+  interrupted?: boolean
   audioChars: number
   attention?: AttentionReport
   last?: { taskId: string; answerDigest: string; response: Attempt }
@@ -198,16 +203,22 @@ function parseGrade(value: unknown): Result {
 @Injectable()
 export class AssessmentService implements OnModuleDestroy {
   private readonly sessions = new Map<string, Session>()
-  private readonly cleanup = setInterval(() => this.expire(), 30_000).unref()
+  private readonly cleanup = setInterval(() => {
+    this.expire()
+    this.review.cleanup()
+  }, 30_000).unref()
   private gradingCount = 0
   private retainedAudioChars = 0
+
+  constructor(private readonly review: ReviewStore) {}
 
   onModuleDestroy() {
     clearInterval(this.cleanup)
   }
 
   start(body: unknown): Attempt {
-    cameraCheckedBody(body)
+    const { code, consent } = cameraCheckedBody(body)
+    if (consent !== true) throw new BadRequestException('Recording consent is required')
     const now = Date.now()
     this.expire(now)
     if (this.sessions.size >= maxAttempts) throw new ServiceUnavailableException('Too many active attempts')
@@ -222,6 +233,7 @@ export class AssessmentService implements OnModuleDestroy {
       grading: false,
       audioChars: 0,
     }
+    this.review.start(session.id, code, now)
     this.sessions.set(session.id, session)
     return this.snapshot(session)
   }
@@ -229,7 +241,7 @@ export class AssessmentService implements OnModuleDestroy {
   async answer(id: string, body: unknown): Promise<Attempt> {
     const session = this.sessions.get(id)
     const now = Date.now()
-    if (!session || Math.max(session.expiresAt, session.finalRetry?.until ?? 0) < now) {
+    if (!session || session.interrupted || Math.max(session.expiresAt, session.finalRetry?.until ?? 0) < now) {
       throw new GoneException('Attempt expired')
     }
     const { taskId, value, attention } = cameraCheckedBody(body)
@@ -257,6 +269,7 @@ export class AssessmentService implements OnModuleDestroy {
       case 'writing': {
         if (typeof answer !== 'string') throw new BadRequestException('Invalid written response')
         const { context } = writing[session.position - objectiveCount]
+        this.review.answer(id, session.position, { task, value: answer })
         session.writing.push({ taskId: task.id, prompt: task.prompt, sample: answer, context })
         break
       }
@@ -275,6 +288,44 @@ export class AssessmentService implements OnModuleDestroy {
     return response
   }
 
+  interrupt(id: string, body: unknown) {
+    const reason = isRecord(body) ? exitReasons.find(item => item === body.reason) : undefined
+    if (!reason) throw new BadRequestException('Invalid exit reason')
+    const session = this.sessions.get(id)
+    if (!session || session.interrupted || session.result) return
+    this.review.interrupt(id, reason)
+    session.interrupted = true
+    if (!session.grading) {
+      this.releaseEvidence(session)
+      this.sessions.delete(id)
+    }
+  }
+
+  event(id: string, body: unknown) {
+    const session = this.sessions.get(id)
+    if (!session || session.interrupted || session.result || session.grading || session.expiresAt < Date.now()) {
+      throw new GoneException('Attempt expired')
+    }
+    if (!isRecord(body)) throw new BadRequestException('Invalid event')
+    const task = this.task(session)
+    if (body.taskId !== task.id) return
+    const at = Date.now()
+    const position = session.position + 1
+    if (body.kind === 'clipboard' && clipboardActions.some(action => action === body.detail)) {
+      this.review.event(id, { at, position, kind: 'clipboard', detail: String(body.detail) })
+      return
+    }
+    if (body.kind !== 'gaze' || !gazeDirections.some(direction => direction === body.detail)) {
+      throw new BadRequestException('Invalid event type')
+    }
+    if (task.kind === 'writing' || task.kind === 'dictation') return
+    const photo = body.photo
+    if (photo !== undefined && (typeof photo !== 'string' || photo.length > 80_000 || !/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(photo))) {
+      throw new BadRequestException('Invalid camera snapshot')
+    }
+    this.review.event(id, { at, position, kind: 'gaze', detail: String(body.detail), photo })
+  }
+
   private recordObjective(session: Session, answer: Answer) {
     const { task, level, key } = session.objectiveQuestions[session.position]
     let credit: number
@@ -287,6 +338,7 @@ export class AssessmentService implements OnModuleDestroy {
       if (typeof answer !== 'string' || answer.length > 300) throw new BadRequestException('Invalid dictation')
       credit = dictationCredit(key, answer)
     }
+    this.review.answer(session.id, session.position, { task, value: answer, credit })
     session.objective.push({ level, skill: task.skill, credit, format: task.format ?? task.kind })
     if (session.objective.length === opening.length) {
       const score = session.objective.reduce((sum, item) => sum + item.credit, 0)
@@ -299,6 +351,7 @@ export class AssessmentService implements OnModuleDestroy {
     if ((final && this.gradingCount >= 2) || this.retainedAudioChars + answer.audioBase64.length > maxRetainedAudioChars) {
       throw new ServiceUnavailableException('Grader busy')
     }
+    if (!final) this.review.answer(session.id, session.position, { task, value: answer })
     const context = speaking[session.position - objectiveCount - writing.length].context
     const sample = { prompt: task.prompt, ...answer, context }
     const evidenceChars = answer.audioBase64.length
@@ -309,16 +362,19 @@ export class AssessmentService implements OnModuleDestroy {
       if (receivedAt <= session.expiresAt) {
         session.finalRetry = { taskId: task.id, answerDigest, until: session.expiresAt + resultRetention }
       }
-      return this.finishGrade(session, evidenceChars, attention)
+      return this.finishGrade(session, task, answer, evidenceChars, attention)
     }
   }
 
-  private async finishGrade(session: Session, evidenceChars: number, attention?: AttentionReport) {
+  private async finishGrade(session: Session, task: Task, answer: VoiceAnswer, evidenceChars: number, attention?: AttentionReport) {
     this.gradingCount += 1
     session.grading = true
     try {
-      const result = await this.grade(session)
-      session.result = attention ? { ...result, attention } : result
+      const grade = await this.grade(session)
+      if (session.interrupted) throw new GoneException('Attempt interrupted')
+      const result = attention ? { ...grade, attention } : grade
+      this.review.answer(session.id, session.position, { task, value: answer }, result)
+      session.result = result
       session.expiresAt = Date.now() + resultRetention
       session.finalRetry = undefined
       this.releaseEvidence(session)
@@ -326,6 +382,10 @@ export class AssessmentService implements OnModuleDestroy {
       session.speaking.pop()
       session.audioChars -= evidenceChars
       this.retainedAudioChars -= evidenceChars
+      if (session.interrupted) {
+        this.releaseEvidence(session)
+        this.sessions.delete(session.id)
+      }
       throw error
     } finally {
       this.gradingCount -= 1
@@ -336,6 +396,7 @@ export class AssessmentService implements OnModuleDestroy {
   private expire(now = Date.now()) {
     for (const [id, session] of this.sessions) {
       if (Math.max(session.expiresAt, session.finalRetry?.until ?? 0) >= now || session.grading) continue
+      if (!session.result) this.review.interrupt(id, 'expired')
       this.releaseEvidence(session)
       this.sessions.delete(id)
     }

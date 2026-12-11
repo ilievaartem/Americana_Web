@@ -49,6 +49,7 @@ export function createAttentionTracker() {
   }
 
   function sample(signal: CameraSignal, now: number) {
+    let detected: GazeDirection | undefined
     if (signal === 'missing' || signal === 'multiple') {
       interrupt()
       return
@@ -71,13 +72,17 @@ export function createAttentionTracker() {
       if (last?.signal === signal) episode.durationMs += elapsed
       if (episode.durationMs >= sustainedGazeMs) {
         const total = totals[signal]
-        if (episode.creditedMs === 0) total.count += 1
+        if (episode.creditedMs === 0) {
+          total.count += 1
+          detected = signal
+        }
         total.durationMs += episode.durationMs - episode.creditedMs
         episode.creditedMs = episode.durationMs
       }
     }
     last = { at: now, signal }
     blink = false
+    return detected
   }
 
   function snapshot(): AttentionObservation {

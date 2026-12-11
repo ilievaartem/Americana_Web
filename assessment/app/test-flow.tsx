@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { gazeDirections, type Answer, type Attempt, type Result, type Task, type VoiceAnswer } from '../shared/assessment'
+import { clipboardActions, gazeDirections, maxGazePhotos, reviewRetentionDays, type Answer, type Attempt, type ExitReason, type Result, type Task, type VoiceAnswer } from '../shared/assessment'
 import { createAttentionTracker, type CameraSignal } from './attention'
 import { Camera, type CameraStatus } from './camera'
 import { Recorder } from './recorder'
@@ -42,12 +42,22 @@ async function post(path: string, data: object): Promise<Attempt> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   })
-  if (response.status === 410) throw new Error('Час на цю спробу вичерпано. Почніть нову спробу.')
+  if (response.status === 401) throw new Error('Код недійсний, прострочений або вже використаний.')
+  if (response.status === 410) throw new Error('Цю спробу завершено. Для нової потрібен новий код.')
   if (response.status === 409) throw new Error('Відповідь ще обробляється. Спробуйте повторити за кілька секунд.')
   if (response.status === 413) throw new Error('Запис завеликий. Запишіть коротшу відповідь.')
   if (response.status === 400) throw new Error('Відповідь не прийнято. Перевірте дані або спробуйте перезаписати голос.')
   if (!response.ok) throw new Error('Сервіс тимчасово недоступний. Спробуйте ще раз.')
   return response.json()
+}
+
+function sendExamEvent(id: string, route: 'interrupt' | 'events', body: object) {
+  void fetch(basePath + '/api/attempts/' + id + '/' + route + '/', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    keepalive: route === 'interrupt',
+  }).catch(() => undefined)
 }
 
 function Clock({ expiresAt }: { expiresAt: number }) {
@@ -205,6 +215,7 @@ function Intro({ onContinue }: { onContinue: () => void }) {
 export function Assessment() {
   const [attempt, setAttempt] = useState<Attempt | null>(null)
   const [setup, setSetup] = useState(false)
+  const [code, setCode] = useState('')
   const [consent, setConsent] = useState(false)
   const [stream, setStream] = useState<MediaStream | null>(null)
   const [cameraStatus, setCameraStatus] = useState<CameraStatus>('off')
@@ -212,22 +223,35 @@ export function Assessment() {
   const [deviceBusy, setDeviceBusy] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [tabAway, setTabAway] = useState(false)
-  const [pausedByTab, setPausedByTab] = useState(false)
+  const [exitReason, setExitReason] = useState<ExitReason | null>(null)
+  const [clipboardBlocked, setClipboardBlocked] = useState(false)
   const streamRef = useRef<MediaStream | null>(null)
   const deviceGeneration = useRef(0)
   const inFlight = useRef(false)
+  const active = useRef<{ id: string; taskId: string } | null>(null)
+  const pendingExit = useRef<ExitReason | null>(null)
+  const photoCount = useRef(0)
   const attentionTracker = useRef<ReturnType<typeof createAttentionTracker> | null>(null)
   const setupHeading = useRef<HTMLHeadingElement>(null)
 
-  const id = attempt?.id
   const complete = Boolean(attempt?.result)
   const allowDown = attempt?.task ? isTypedTask(attempt.task) : false
   const gazeReady = cameraStatus === 'center' || allowDown && cameraStatus === 'down'
-  const ready = Boolean(stream?.active && gazeReady && microphoneReady && !pausedByTab)
-  const sampleAttention = useCallback((signal: CameraSignal | null, now: number) => {
-    if (signal === null || inFlight.current) attentionTracker.current?.interrupt()
-    else attentionTracker.current?.sample(signal, now)
+  const ready = Boolean(stream?.active && gazeReady && microphoneReady && !exitReason)
+  const sampleAttention = useCallback((signal: CameraSignal | null, now: number, snapshot?: () => string | undefined) => {
+    const current = active.current
+    if (signal === null || inFlight.current || !current) {
+      attentionTracker.current?.interrupt()
+      return
+    }
+    const direction = attentionTracker.current?.sample(signal, now)
+    if (!direction) return
+    let photo: string | undefined
+    if (photoCount.current < maxGazePhotos) {
+      try { photo = snapshot?.() } catch { /* The event remains usable without the frame. */ }
+      if (photo) photoCount.current += 1
+    }
+    sendExamEvent(current.id, 'events', { taskId: current.taskId, kind: 'gaze', detail: direction, photo })
   }, [])
   const stop = useCallback(() => {
     ++deviceGeneration.current
@@ -240,17 +264,38 @@ export function Assessment() {
   useEffect(() => {
     if (setup && !attempt) setupHeading.current?.focus({ preventScroll: true })
   }, [setup, attempt])
+  const interrupt = useCallback((reason: ExitReason) => {
+    const current = active.current
+    if (!current && !inFlight.current) return
+    if (pendingExit.current) return
+    pendingExit.current = reason
+    active.current = null
+    if (current) sendExamEvent(current.id, 'interrupt', { reason })
+    stop()
+    setStream(null)
+    setCameraStatus('off')
+    setMicrophoneReady(false)
+    setExitReason(reason)
+  }, [stop])
   useEffect(() => {
-    if (!id || complete) return
-    function check() {
-      if (document.hidden) {
-        setPausedByTab(true)
-        setTabAway(true)
-      } else setPausedByTab(false)
+    const visibility = () => { if (document.hidden) interrupt('tab-hidden') }
+    const pageExit = () => interrupt('page-left')
+    const clipboard = (event: Event) => {
+      const current = active.current
+      if (!current) return
+      event.preventDefault()
+      setClipboardBlocked(true)
+      sendExamEvent(current.id, 'events', { taskId: current.taskId, kind: 'clipboard', detail: event.type })
     }
-    document.addEventListener('visibilitychange', check)
-    return () => document.removeEventListener('visibilitychange', check)
-  }, [id, complete])
+    document.addEventListener('visibilitychange', visibility)
+    window.addEventListener('pagehide', pageExit)
+    for (const action of clipboardActions) document.addEventListener(action, clipboard, true)
+    return () => {
+      document.removeEventListener('visibilitychange', visibility)
+      window.removeEventListener('pagehide', pageExit)
+      for (const action of clipboardActions) document.removeEventListener(action, clipboard, true)
+    }
+  }, [interrupt])
 
   function resetEquipment() {
     stop()
@@ -319,8 +364,14 @@ export function Assessment() {
           taskId: attempt.task.id, value, cameraReady: true,
           attention: observation?.observedMs ? observation : undefined,
         })
-        : await post('/attempts/', { cameraReady: true })
+        : await post('/attempts/', { cameraReady: true, consent, code })
+      if (pendingExit.current) {
+        if (next.task) sendExamEvent(next.id, 'interrupt', { reason: pendingExit.current })
+        return
+      }
+      active.current = next.task ? { id: next.id, taskId: next.task.id } : null
       attentionTracker.current = next.task && !isTypedTask(next.task) ? createAttentionTracker() : null
+      setClipboardBlocked(false)
       if (next.result) resetEquipment()
       setAttempt(next)
     } catch (failure) {
@@ -333,16 +384,20 @@ export function Assessment() {
 
   function reset() {
     resetEquipment()
+    active.current = null
+    pendingExit.current = null
+    photoCount.current = 0
     attentionTracker.current = null
     setAttempt(null)
     setSetup(false)
     setConsent(false)
-    setTabAway(false)
-    setPausedByTab(false)
+    setCode('')
+    setExitReason(null)
+    setClipboardBlocked(false)
     setError('')
   }
 
-  const showWorkspace = setup && !complete
+  const showWorkspace = setup && !complete && !exitReason
   const deviceCanRetry = !stream || !microphoneReady || cameraStatus === 'failed' || cameraStatus === 'stalled'
   return <main className="shell">
     <header className="header">
@@ -352,7 +407,7 @@ export function Assessment() {
       <span className="header-label">Тест рівня англійської</span>
     </header>
     {!setup && !attempt && <Intro onContinue={() => setSetup(true)} />}
-    {attempt?.task && <div className="progress">
+    {attempt?.task && !exitReason && <div className="progress">
       <div><label htmlFor="progress">Завдання {attempt.position} з {attempt.total}</label><Clock expiresAt={attempt.expiresAt} /></div>
       <progress id="progress" value={attempt.position - 1} max={attempt.total} />
     </div>}
@@ -364,34 +419,37 @@ export function Assessment() {
           <ul className="rules">
             <li>Сідайте так, щоб обличчя було добре освітлене.</li>
             <li>Залишайтеся в цій вкладці й відповідайте самостійно. Під час набору тексту можна дивитися на клавіатуру.</li>
+            <li>Вихід із вкладки завершує спробу. Копіювання та вставлення під час тесту заблоковані.</li>
             <li>Після перевірки з’явиться кнопка початку. Таймер стартує разом із завданнями.</li>
           </ul>
+          <div className="writing invite-field">
+            <label htmlFor="invitation">Іменний код запрошення</label>
+            <input id="invitation" type="text" value={code} onChange={event => setCode(event.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={24} />
+          </div>
           <label className="consent"><input type="checkbox" checked={consent} disabled={deviceBusy || busy} onChange={event => {
             setConsent(event.target.checked)
             if (!event.target.checked) resetEquipment()
           }} /><span>
             <strong>Погоджуюся на перевірку камери й обробку відповідей</strong>
-            <span>Кадри камери аналізуються у браузері. На сервер надсилаються відповіді, голосові записи й підрахунки рухів погляду.</span>
+            <span>Для перегляду викладачем зберігаються відповіді, голосові записи, події та до {maxGazePhotos} знімків при тривалих відведеннях погляду. Записи зберігаються до {reviewRetentionDays} днів. Безперервне відео не записується.</span>
           </span></label>
           <div className="actions">
             <button type="button" className="secondary" disabled={!consent || deviceBusy || busy} onClick={connect}>
               {deviceBusy ? 'Підключаємо…' : stream ? 'Повторити перевірку' : 'Увімкнути камеру й мікрофон'}
             </button>
-            <button type="button" className="primary" disabled={!ready || !consent || busy || deviceBusy} onClick={() => submit()}>
+            <button type="button" className="primary" disabled={!ready || !consent || code.trim().length !== 24 || busy || deviceBusy} onClick={() => submit()}>
               {busy ? 'Готуємо тест…' : 'Почати тест'}
             </button>
           </div>
         </section>}
         {attempt?.task && <>
-          {(!ready || tabAway) && <div role="status" className="notice">
-            {!ready ? 'Відновіть перевірку камери й мікрофона, щоб продовжити.' : 'Ви повернулися до тесту. Залишайтеся на цій вкладці.'}
-            {ready && tabAway && <button className="text-button" onClick={() => setTabAway(false)}>Зрозуміло</button>}
-          </div>}
+          {!ready && <div role="status" className="notice">Відновіть перевірку камери й мікрофона, щоб продовжити.</div>}
+          {clipboardBlocked && <p role="status" className="notice">Копіювання та вставлення під час тесту заблоковані.</p>}
           <Question key={attempt.task.id} task={attempt.task} busy={busy} blocked={!ready} stream={stream}
             last={attempt.position === attempt.total} onAnswer={submit} />
         </>}
         {error && <p role="alert" className="error">{error}</p>}
-        <button type="button" className="text-button back" disabled={busy} onClick={reset}>{attempt ? 'Завершити спробу' : 'Повернутися до опису'}</button>
+        <button type="button" className="text-button back" disabled={busy} onClick={attempt ? () => interrupt('candidate-ended') : reset}>{attempt ? 'Завершити спробу' : 'Повернутися до опису'}</button>
       </div>
       <div className="equipment">
         <Camera stream={stream} status={cameraStatus} allowDown={allowDown} onStatus={setCameraStatus} onSample={sampleAttention} />
@@ -401,6 +459,11 @@ export function Assessment() {
         {attempt && deviceCanRetry && <button className="secondary" disabled={busy || deviceBusy} onClick={connect}>Повторити перевірку</button>}
       </div>
     </div>}
+    {exitReason && <section className="setup content-transition" data-testid="interrupted-attempt">
+      <h1>Спробу завершено</h1>
+      <p>{exitReason === 'tab-hidden' ? 'Ви залишили вкладку тесту.' : exitReason === 'page-left' ? 'Ви залишили сторінку тесту.' : 'Ви завершили спробу достроково.'} Для повторного проходження потрібен новий код.</p>
+      <button className="secondary" onClick={reset}>Повернутися до опису</button>
+    </section>}
     {attempt?.result && <Report result={attempt.result} reset={reset} />}
     <footer>
       <span>Americana English</span>

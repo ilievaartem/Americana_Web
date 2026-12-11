@@ -4,5 +4,6 @@ dist-api
 test-results
 playwright-report
 .env*
+.review.env
 .venv
 __pycache__

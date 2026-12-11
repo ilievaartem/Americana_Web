@@ -19,12 +19,24 @@ export const cameraMessages: Record<CameraStatus, string> = {
   failed: 'Аналіз камери недоступний. Перевірте підключення й повторіть.',
 }
 
+function cameraSnapshot(video: HTMLVideoElement) {
+  if (!video.videoWidth || !video.videoHeight) return undefined
+  const canvas = document.createElement('canvas')
+  const scale = Math.min(1, 320 / Math.max(video.videoWidth, video.videoHeight))
+  canvas.width = Math.max(1, Math.round(video.videoWidth * scale))
+  canvas.height = Math.max(1, Math.round(video.videoHeight * scale))
+  const context = canvas.getContext('2d')
+  if (!context) return undefined
+  context.drawImage(video, 0, 0, canvas.width, canvas.height)
+  return canvas.toDataURL('image/jpeg', 0.65).split(',')[1]
+}
+
 export function Camera({ stream, status, allowDown, onStatus, onSample }: {
   stream: MediaStream | null
   status: CameraStatus
   allowDown: boolean
   onStatus: (value: CameraStatus) => void
-  onSample: (value: CameraSignal | null, now: number) => void
+  onSample: (value: CameraSignal | null, now: number, snapshot?: () => string | undefined) => void
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
 
@@ -98,7 +110,7 @@ export function Camera({ stream, status, allowDown, onStatus, onSample }: {
           lastFrameTime = video.currentTime
           try {
             const signal = classifyAttention(model.detectForVideo(video, now))
-            onSample(signal, now)
+            onSample(signal, now, () => cameraSnapshot(video))
             if (signal === 'blink') {
               blinkSince ??= now
               if (now - blinkSince >= sustainedGazeMs) {

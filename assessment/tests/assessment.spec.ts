@@ -6,6 +6,20 @@ import type { Answer, Attempt, AttentionObservation } from '../shared/assessment
 
 const route = '/english-assessment/'
 const api = route + 'api/attempts/'
+const review = route + 'api/review/'
+const reviewKey = process.env.ASSESSMENT_REVIEW_KEY || 'playwright-local-review-key-not-for-deployment'
+const reviewer = { Authorization: 'Bearer ' + reviewKey }
+
+async function invite(request: APIRequestContext, candidate: string) {
+  const response = await request.post(review + 'invitations/', { headers: reviewer, data: { candidate } })
+  expect(response.status(), await response.text()).toBe(201)
+  return (await response.json()).code as string
+}
+
+async function start(request: APIRequestContext, candidate: string) {
+  const code = await invite(request, candidate)
+  return request.post(api, { data: { cameraReady: true, consent: true, code } })
+}
 const expectedAnswers: Record<string, number | string> = {
   'read-o1': 1, 'read-o2': 2, 'read-o3': 3,
   'listen-o1': 0, 'listen-o2': 'Tracing rivers to their fountains makes the most charming of travels.', 'listen-o3': 1,
@@ -75,7 +89,8 @@ function speakingFixture(taskId: string) {
 
 test('requires camera readiness and never exposes the answer key', async ({ request }) => {
   expect((await request.post(api, { data: { cameraReady: false } })).ok()).toBe(false)
-  const started = await request.post(api, { data: { cameraReady: true } })
+  expect((await request.post(api, { data: { cameraReady: true, consent: true } })).status()).toBe(401)
+  const started = await start(request, 'QA Camera gate')
   expect(started.ok()).toBe(true)
   const attempt = await started.json() as Attempt
   expect(attempt.total).toBe(20)
@@ -96,7 +111,7 @@ test('requires camera readiness and never exposes the answer key', async ({ requ
 
 test('scores all 20 tasks and summarizes accepted gaze observations once', async ({ request }) => {
   if (process.env.ASSESSMENT_CHECK_AI) test.setTimeout(265_000)
-  const started = await request.post(api, { data: { cameraReady: true } })
+  const started = await start(request, 'QA Full assessment')
   expect(started.ok()).toBe(true)
   let attempt = await started.json() as Attempt
   const counts = { reading: 0, listening: 0, writing: 0, speaking: 0 }
@@ -141,6 +156,11 @@ test('scores all 20 tasks and summarizes accepted gaze observations once', async
   expect(attempt.result?.level).toMatch(/^[ABC][12]$/)
   expect(attempt.result?.skills.reading.score).toBe(100)
   expect(attempt.result?.skills.listening.score).toBe(100)
+  const archived = await request.get(review + 'attempts/' + attempt.id + '/', { headers: reviewer })
+  expect(archived.ok()).toBe(true)
+  const detail = await archived.json()
+  expect(detail).toMatchObject({ status: 'completed', answerCount: 20, result: attempt.result })
+  expect(detail.answers.filter((entry: { task: { kind: string } }) => entry.task.kind === 'speaking')).toHaveLength(2)
   if (process.env.ASSESSMENT_CHECK_AI) {
     expect(attempt.result?.basis).toBe('ai')
     expect(attempt.result?.skills.writing.level).toMatch(/^[ABC][12]$/)
@@ -153,8 +173,52 @@ test('scores all 20 tasks and summarizes accepted gaze observations once', async
   }
 })
 
-async function prepare(page: Page) {
+test('one-use invitations, server-side interruption and private review archive', async ({ request, page }) => {
+  expect((await request.get(review + 'attempts/')).status()).toBe(401)
+  expect((await request.post(review + 'invitations/', { data: { candidate: 'Invalid' } })).status()).toBe(401)
+  const candidate = 'QA Archived participant'
+  const code = await invite(request, candidate)
+  expect((await request.post(api, { data: { code, cameraReady: true, consent: false } })).status()).toBe(400)
+  const startData = { code, cameraReady: true, consent: true }
+  const started = await request.post(api, { data: startData })
+  expect(started.ok()).toBe(true)
+  expect((await request.post(api, { data: startData })).status()).toBe(401)
+  const first = await started.json() as Attempt
+  const canvas = await page.evaluate(() => {
+    const snapshot = document.createElement('canvas')
+    snapshot.width = 16
+    snapshot.height = 16
+    return snapshot.toDataURL('image/jpeg').split(',')[1]
+  })
+  const endpoint = api + first.id + '/'
+  expect((await request.post(endpoint + 'events/', { data: { kind: 'gaze', detail: 'sideways', taskId: first.task!.id, photo: canvas } })).status()).toBe(204)
+  expect((await request.post(endpoint + 'events/', { data: { kind: 'clipboard', detail: 'paste', taskId: first.task!.id } })).status()).toBe(204)
+  const answer = await submit(request, first, expectedAnswers[first.task!.id])
+  expect(answer.ok()).toBe(true)
+  const second = await answer.json() as Attempt
+  expect((await request.post(endpoint + 'interrupt/', { data: { reason: 'tab-hidden' } })).status()).toBe(204)
+  expect((await submit(request, second, expectedAnswers[second.task!.id])).status()).toBe(410)
+  const detailPath = review + 'attempts/' + first.id + '/'
+  expect((await request.get(detailPath)).status()).toBe(401)
+  const detail = await (await request.get(detailPath, { headers: reviewer })).json()
+  expect(detail).toMatchObject({ candidate, status: 'interrupted', reason: 'tab-hidden', answerCount: 1 })
+  expect(detail.events).toEqual([
+    expect.objectContaining({ kind: 'gaze', detail: 'sideways', position: 1, photo: canvas }),
+    expect.objectContaining({ kind: 'clipboard', detail: 'paste', position: 1 }),
+  ])
+  await page.goto(route + 'review/')
+  await page.getByLabel('Ключ викладача').fill(reviewKey)
+  await page.getByRole('button', { name: 'Увійти' }).click()
+  await page.getByRole('button', { name: new RegExp(candidate) }).first().click()
+  await expect(page.getByTestId('review-detail')).toContainText('Вкладка стала неактивною')
+  await expect(page.getByTestId('review-detail').getByRole('img', { name: /Погляд убік/ })).toBeVisible()
+  expect((await request.delete(detailPath, { headers: reviewer })).status()).toBe(204)
+  expect((await request.get(detailPath, { headers: reviewer })).status()).toBe(404)
+})
+
+async function prepare(page: Page, code?: string) {
   await page.getByRole('button', { name: 'Перевірити обладнання' }).click()
+  if (code) await page.getByLabel('Іменний код запрошення').fill(code)
   await page.getByRole('checkbox', { name: /Погоджуюся/ }).check()
   await page.getByRole('button', { name: 'Увімкнути камеру й мікрофон' }).click()
 }
@@ -173,7 +237,7 @@ test('camera permission is required and the entry page fits mobile and desktop',
   expect(await credits.text()).toContain('Shixart1985')
   expect(await credits.text()).toContain('Kristoffer Trolle')
   if (process.env.ASSESSMENT_SCREENSHOTS) await page.screenshot({ path: testInfo.outputPath('intro.png'), scale: 'css', animations: 'disabled' })
-  await prepare(page)
+  await prepare(page, await invite(page.request, 'QA Camera permission'))
   await expect(page.getByRole('button', { name: 'Почати тест', exact: true })).toBeDisabled()
   await expect(page.getByText(/дозвіл|відхилено|дозвольте/i).first()).toBeVisible()
 })
@@ -228,7 +292,7 @@ test('completes the browser flow with live face analysis and records speech', as
     }
   })
   await page.goto(route)
-  await prepare(page)
+  await prepare(page, await invite(page.request, 'QA Browser assessment'))
   const start = page.getByRole('button', { name: 'Почати тест', exact: true })
   await expect(start).toBeEnabled({ timeout: 36_000 })
   if (process.env.ASSESSMENT_SCREENSHOTS) await page.screenshot({ path: testInfo.outputPath('equipment.png'), scale: 'css', animations: 'disabled' })
@@ -248,6 +312,7 @@ test('completes the browser flow with live face analysis and records speech', as
     if (task.options) {
       await page.getByRole('radio').nth(Number(expectedAnswers[task.id])).check()
       if (attempt.position === 1) {
+        expect(await page.evaluate(() => document.dispatchEvent(new Event('paste', { bubbles: true, cancelable: true })))).toBe(false)
         await page.waitForTimeout(700)
         await page.evaluate(() => document.dispatchEvent(new Event('qa:blank-camera')))
         await expect(next).toBeDisabled({ timeout: 7_000 })
@@ -282,4 +347,21 @@ test('completes the browser flow with live face analysis and records speech', as
   if (process.env.ASSESSMENT_CHECK_AI) await expect(page.getByTestId('analysis-report')).toBeVisible()
   await expect(page.locator('video')).toHaveCount(0)
   if (process.env.ASSESSMENT_SCREENSHOTS) await page.screenshot({ path: testInfo.outputPath('result.png'), scale: 'css', animations: 'disabled' })
+
+  await page.getByRole('button', { name: 'Пройти ще раз' }).click()
+  await prepare(page, await invite(page.request, 'QA Browser interruption'))
+  await expect(start).toBeEnabled({ timeout: 36_000 })
+  const resumed = page.waitForResponse(response => response.url().endsWith('/api/attempts/') && response.request().method() === 'POST')
+  await start.click()
+  const interruptedAttempt = await (await resumed).json() as Attempt
+  await expect(page.getByTestId('submit-answer')).toBeVisible()
+  const interrupted = page.waitForResponse(response => response.url().endsWith('/interrupt/'))
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  expect((await interrupted).status()).toBe(204)
+  await expect(page.getByTestId('interrupted-attempt')).toContainText('залишили вкладку')
+  const details = await page.request.get(review + 'attempts/' + interruptedAttempt.id + '/', { headers: reviewer })
+  expect(await details.json()).toMatchObject({ status: 'interrupted', reason: 'tab-hidden' })
 })

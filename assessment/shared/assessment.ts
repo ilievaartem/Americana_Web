@@ -45,3 +45,31 @@ export type Attempt = {
   total: number
   expiresAt: number
 } & ({ task: Task; result?: never } | { task?: never; result: Result })
+
+export const exitReasons = ['tab-hidden', 'page-left', 'candidate-ended'] as const
+export type ExitReason = typeof exitReasons[number]
+export const clipboardActions = ['copy', 'cut', 'paste', 'drop'] as const
+export const reviewRetentionDays = 30
+export const maxGazePhotos = 12
+export type ReviewEvent = {
+  at: number
+  position: number
+  kind: 'gaze' | 'clipboard'
+  detail: string
+  photo?: string
+}
+export type ReviewSummary = {
+  id: string
+  candidate: string
+  startedAt: number
+  finishedAt: number | null
+  status: 'active' | 'completed' | 'interrupted'
+  reason: ExitReason | 'expired' | 'server-restarted' | null
+  answerCount: number
+}
+export type ReviewedAnswer = { task: Task; value: Answer; credit?: number }
+export type ReviewDetail = ReviewSummary & {
+  answers: ReviewedAnswer[]
+  events: ReviewEvent[]
+  result: Result | null
+}

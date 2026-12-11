@@ -158,3 +158,20 @@ footer { display: flex; justify-content: space-between; gap: .55rem; border-top:
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+.invite-field { display: grid; gap: .65rem; max-width: 32rem; margin-block: 1.25rem; }
+.invite-field input {
+  width: 100%; min-height: 2.8rem; border: 1px solid #8997ae; border-radius: .25rem;
+  padding: .6rem .8rem; font: inherit; color: inherit; background: #fff;
+}
+.invite-field button { justify-self: start; }
+.review-workspace { max-width: 65rem; }
+.review-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+.review-attempts, .review-events { list-style: none; padding: 0; }
+.review-attempts li + li { margin-top: .5rem; }
+.review-attempts button { display: flex; width: 100%; flex-wrap: wrap; justify-content: space-between; gap: .5rem 1rem; text-align: left; }
+.review-attempts button[aria-pressed="true"] { border-color: #244e9d; background: #e9effb; }
+.review-detail { overflow-wrap: anywhere; }
+.review-events li, .review-answers li { margin-block: .85rem; }
+.review-events img { display: block; max-width: min(100%, 20rem); height: auto; }
+.review-answer { white-space: pre-wrap; }
+.review-answers audio { display: block; max-width: 100%; margin-top: .5rem; }

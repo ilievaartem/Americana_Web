@@ -14,6 +14,12 @@ services:
     environment:
       ASSESSMENT_BIND: 0.0.0.0
       ASSESSMENT_GRADER_URL: http://grader:3102
+      ASSESSMENT_REVIEW_DB: /assessment-data/review.sqlite
+    env_file:
+      - path: .review.env
+        required: false
+    volumes:
+      - review-data:/assessment-data
     depends_on:
       grader:
         condition: service_healthy
@@ -57,3 +63,4 @@ services:
         fi
 volumes:
   model-data:
+  review-data:
