@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "incremental": false, "types": ["node"], "allowJs": false },
+  "include": ["tests/**/*.ts", "shared/**/*.ts", "playwright.config.ts"]
+}

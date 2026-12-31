@@ -143,7 +143,7 @@ test('the test survives a reload and leaving the tab is recorded, not punished',
 
 test('denied permission is explained and the test does not start', async ({ page, request }) => {
   await mockMedia(page)
-  await page.addInitScript(() => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Denied', 'NotAllowedError') } })
+  await page.addInitScript(() => { Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: async () => { throw new DOMException('Denied', 'NotAllowedError') } } }) })
   await page.goto((await invite(request)).link)
   await page.getByRole('button', { name: 'Перейти до підготовки' }).click()
   await page.getByRole('checkbox', { name: /Погоджуюся/ }).check()
@@ -182,7 +182,7 @@ test('real face detection records absence and a second person with snapshots', a
   test.skip(info.project.name === 'webkit', 'Playwright WebKit has no camera support on every platform')
   await page.goto(route)
   // MediaPipe needs WebGL. Headless Firefox on Linux has none, and there the application only reports that the camera check failed.
-  test.skip(!await page.evaluate(() => Boolean(document.createElement('canvas').getContext('webgl2'))), 'No WebGL in this browser')
+  test.skip(info.project.name === 'firefox' && !await page.evaluate(() => Boolean(document.createElement('canvas').getContext('webgl2'))), 'No WebGL in this browser')
   await mockMedia(page, face())
   const { link, id } = await invite(request)
   const external: string[] = []

@@ -90,8 +90,8 @@ export async function mockMedia(page: Page, face = '') {
         return output
       },
     }
-    if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = media.getUserMedia as MediaDevices['getUserMedia']
-    else Object.defineProperty(navigator, 'mediaDevices', { value: media })
+    // WebKit may forget a property set on its own mediaDevices object, so the whole object is replaced.
+    Object.defineProperty(navigator, 'mediaDevices', { value: media, configurable: true })
   }, face)
 }
 
