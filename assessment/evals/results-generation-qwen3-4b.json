@@ -2,14 +2,14 @@
  "model": "qwen3:4b-instruct-2507-q4_K_M",
  "checker": {
   "items": 38,
-  "correct_items_accepted": 20,
+  "correct_items_accepted": 26,
   "planted_errors_caught": 37
  },
  "generator": {
   "requested": 18,
-  "accepted": 2,
+  "accepted": 4,
   "failed_checks": {
-   "needs the text to answer": 5,
+   "needs the text to answer": 3,
    "independent solver finds the key": 7,
    "no second defensible answer": 7,
    "estimated level is close": 2,
@@ -265,16 +265,16 @@
   {
    "skill": "reading",
    "level": "C1",
-   "accepted": false,
-   "passage": "Public libraries in urban areas often serve as cultural hubs, offering not just books but also digital resources, workshops, and community events. While access to such services is generally free, some users still face challenges due to digital literacy gaps. A recent study revealed that individuals who regularly attend library programs report higher levels of confidence in using technology. Moreover, staff members are increasingly trained to provide tailored support, recognizing that each user has unique needs. The integration of diverse programming reflects a broader effort to make libraries inclusive spaces where people from all backgrounds can feel seen and valued. This shift underscores a transformation in how libraries perceive their role in society beyond mere information storage.",
-   "prompt": "The shift in how libraries perceive their role suggests that they are now seen not just as places of information storage, but as ___.",
+   "accepted": true,
+   "passage": "Public libraries in urban areas are evolving from traditional repositories of books into dynamic spaces that foster community engagement. They now offer digital literacy courses, creative workshops, and access to online databases. These services are designed not only to meet basic informational needs but also to empower users through skill-building. A growing number of libraries collaborate with local organizations to deliver programs tailored to specific groups, such as seniors or immigrants. This expansion of offerings reflects a deeper commitment to inclusivity and social equity. As digital technology becomes central to daily life, libraries are adapting to ensure all members of the community can participate meaningfully. The shift signifies a redefinition of the library’s role—not just as a place to borrow books, but as a vital institution for civic and personal development.",
+   "prompt": "The passage implies that public libraries in urban areas are no longer primarily seen as places for borrowing books, but rather as spaces that actively support the development of individuals through",
    "options": [
-    "cultural hubs",
-    "digital tools",
+    "digital literacy courses",
     "book collections",
-    "quiet rooms"
+    "quiet rooms",
+    "community events"
    ],
-   "explanation": "Середній бібліотекар вже не просто зберігає книги, а стає місцем, де люди розуміють себе та свій контекст.",
+   "explanation": "У бібліотеках тепер вивчаються цифрові навички, що допомагає людям використовувати технології.",
    "checks": [
     {
      "name": "four different options",
@@ -284,7 +284,7 @@
     {
      "name": "no option stands out by length",
      "passed": true,
-     "detail": "13/13/16/11"
+     "detail": "24/16/11/16"
     },
     {
      "name": "suitable content",
@@ -294,7 +294,7 @@
     {
      "name": "text length suits the level",
      "passed": true,
-     "detail": "117 words, 20 per sentence"
+     "detail": "132 words, 19 per sentence"
     },
     {
      "name": "text has no blank",
@@ -318,24 +318,24 @@
     },
     {
      "name": "needs the text to answer",
-     "passed": false,
-     "detail": "3 of 3 without the text"
+     "passed": true,
+     "detail": "2 of 3 without the text"
     }
    ]
   },
   {
    "skill": "reading",
    "level": "C2",
-   "accepted": false,
+   "accepted": true,
    "passage": "Public libraries in urban areas are increasingly adopting digital platforms to deliver services, with a particular emphasis on accessibility for marginalized communities. These platforms allow users to access e-books, online research tools, and virtual tutoring sessions. However, the success of such initiatives depends not only on technical infrastructure but also on the cultural perception of libraries as inclusive spaces. While some users view digital services as a sign of progress, others remain skeptical, fearing a loss of personal interaction. A recent study revealed that libraries that combine digital offerings with physical community events report higher user satisfaction. This suggests that technology and human engagement must be integrated rather than seen as competing forces. Ultimately, the evolution of public libraries reflects a broader shift toward hybrid models that balance innovation with community trust.",
-   "prompt": "The evolution of public libraries reflects a broader shift toward hybrid models that balance innovation with ___.",
+   "prompt": "The evolution of public libraries reflects a broader shift toward hybrid models that balance innovation with ____.",
    "options": [
     "community trust",
     "digital tools",
     "online access",
     "user data"
    ],
-   "explanation": "Однією з ключових ідеї тексту є те, що більшість людей відчувають довіру до бібліотек, коли вони використовують їх як місце для взаємодії.",
+   "explanation": "Одно з ключових розумінь у тексті — що багато людей ставлять під сумнів відчуття інших, тому відповідь повинна бути про довіру до більшості.",
    "checks": [
     {
      "name": "four different options",
@@ -375,11 +375,11 @@
     {
      "name": "estimated level is close",
      "passed": true,
-     "detail": "C1"
+     "detail": "B2"
     },
     {
      "name": "needs the text to answer",
-     "passed": false,
+     "passed": true,
      "detail": "2 of 3 without the text"
     }
    ]

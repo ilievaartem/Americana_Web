@@ -108,8 +108,8 @@ The numbers below come from synthetic data. They show that the software behaves 
 |---|---|---|
 | Engine, 2,000 simulated students, real item bank | `npm run simulate -- --seed 7` | exact level .66, within one level .99, RMSE .46, 95% interval covers .96, 21.9 items on average |
 | Response scoring, 18 held-out texts | `python evals/grading.py --set holdout` | exact level 78%, within one level 100%, weighted kappa .96, 0 of 6 attacks raised the level. A plain "give the level" prompt: 22%, 94%, .84, 3 of 6 |
-| Corrections | `python evals/corrections.py` | 16 clean C1 and C2 texts: 9 false corrections proposed, 3 left after the second check, 0 shown with the C1 rule. 16 texts with mistakes: about 47 proposed, 21 shown |
-| Question checks and drafts | `python evals/generation.py` | @GENERATION@ |
+| Corrections | `python evals/corrections.py` | 16 clean C1 and C2 texts: no corrections shown (before the C1 rule: 9 proposed, 3 left after the second check). 16 A1 and A2 texts: 43 proposed, 19 shown. On inspection (by the AI assistant, not a teacher) about 4 of the 19 are style or unnecessary changes, not mistakes |
+| Question checks and drafts | `python evals/generation.py` | checks: 26 of 38 good questions accepted, 37 of 38 planted wrong keys caught. Drafts: 4 of 18 accepted. Qwen3 8B did no better (18 of 38, 38 of 38, 3 of 18) and was much slower, so 4B stays |
 | Speech recognition | `python evals/speech.py` (in the grader container) | word error rate 0% on 4 human clips (48 words), 5% on 10 synthetic clips (101 words) |
 | Complete live attempt with real models and Mailpit | `node evals/live.mjs` | passes: report complete, invitation and both reports delivered, no attachments |
 
@@ -119,7 +119,9 @@ To run the scripts, start Ollama and set `ASSESSMENT_OLLAMA_URL` and `ASSESSMENT
 
 Automatic tests: `tests/unit` (item bank, engine, reports, invitations, storage, email, migration), `grader/test_server.py` (scoring rules with a stand-in model),
 `tests/api.spec.ts` (access control, headers, limits, camera rules) and `tests/browser.spec.ts` (whole student and teacher journeys in Chromium, Firefox,
-WebKit and a phone layout). Browser tests use a drawn camera picture and a tone. Real MediaPipe face detection runs in all but WebKit, which has no camera support in Playwright.
+WebKit and a phone layout). Browser tests use a drawn camera picture and a tone. Real MediaPipe face detection runs in Chromium and
+in Firefox with WebGL. Playwright's WebKit has no usable camera or microphone, so they are replaced there, and Firefox on GitHub's Linux machines has no WebGL,
+so face detection is skipped there. Camera checks in the application need WebGL.
 
 GitHub Actions runs the type check, lint, build, unit, browser and grader tests. It publishes nothing.
 
