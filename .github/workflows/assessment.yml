@@ -1,0 +1,66 @@
+# Tests and build checks only. Nothing here publishes or deploys the assessment.
+name: Assessment
+
+on:
+  push:
+    paths: ['assessment/**', '.github/workflows/assessment.yml']
+  pull_request:
+    paths: ['assessment/**', '.github/workflows/assessment.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: assessment-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: assessment
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+      # The browser tests start their own API on this address. Next.js fixes it at build time.
+      ASSESSMENT_API_URL: http://127.0.0.1:3111
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: assessment/package-lock.json
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run build
+      - run: npm run test:unit
+      - run: npm run simulate -- --students 500 --seed 7
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: assessment/playwright-report
+          retention-days: 7
+
+  grader:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s grader
+      - run: docker compose config --quiet

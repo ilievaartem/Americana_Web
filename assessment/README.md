@@ -1,135 +1,72 @@
-# Вступний тест Americana
+# Americana adaptive English assessment
 
-Окремий Next.js застосунок зі шляхом `/english-assessment/`, NestJS API та
-локальним Python-сервісом оцінювання. Сторінка має `noindex` і доступна за
-прямою адресою. Основна навігація Americana її не містить. Пряму адресу
-можна передати іншій людині, тому вона не забезпечує контроль доступу.
+A separate, local application that estimates a learner's English level from A1 to C2. A teacher sends an invitation, the
+student takes an adaptive test of about 45 minutes, and both receive a detailed report. The result is an estimate for
+choosing a course. It is not a CEFR certificate.
 
-## Запуск з локальними моделями
+The interface is in Ukrainian. The application is not part of the public Americana website and must not be deployed.
+How it works, what was measured and what is still weak: [docs/ASSESSMENT.md](docs/ASSESSMENT.md).
 
-Із кореня репозиторію:
+## Start it locally
 
-```powershell
-docker compose -p americana-assessment -f assessment/compose.yml up --build -d
-```
-
-Відкрийте [http://localhost:3100/english-assessment/](http://localhost:3100/english-assessment/).
-При першому запуску образ Python завантажить Whisper `base.en`, а
-`ollama-setup` завантажить Qwen3 4B Instruct (приблизно 2,5 ГБ). Хмарний API-ключ
-не потрібен. Готовність сервісів і завантаження моделей можна перевірити так:
+You need Docker and about 8 GB of free disk space. Run these commands in `assessment`:
 
 ```powershell
-docker compose -p americana-assessment -f assessment/compose.yml ps -a
-docker compose -p americana-assessment -f assessment/compose.yml logs ollama-setup grader
+npm run setup -- --teacher=teacher@example.com
 ```
-
-Для камери й мікрофона потрібен localhost або HTTPS. MediaPipe завантажує
-свій код і модель з jsDelivr та Google. Погляд аналізується в браузері.
-Для перегляду викладачем зберігаються відправлені відповіді, голосові записи,
-підсумок, події та до 12 JPEG-знімків при тривалих відведеннях погляду.
-
-Звіт показує кількість і тривалість стійких відхилень погляду вбік, униз та
-вгору разом із часом спостереження. Короткі відхилення, моргання, втрата
-кадру, письмо й диктанти виключені зі статистики. Під час набору відповіді
-можна дивитися вниз. Відключення камери або втрата обличчя призупиняє
-перехід до наступного завдання. Лічильники приблизні, залежать від
-освітлення й положення камери та не впливають на CEFR. Безперервне відео
-та координати обличчя не зберігаються.
-
-## Запрошення й кабінет викладача
-
-Створіть локальний файл `assessment/.review.env` із ключем
-`ASSESSMENT_REVIEW_KEY` довжиною від 24 символів. Наприклад, у PowerShell
-із кореня репозиторію ця команда створить випадковий ключ, якщо файла ще немає.
 
 ```powershell
-node -e "require('node:fs').writeFileSync('assessment/.review.env','ASSESSMENT_REVIEW_KEY='+require('node:crypto').randomBytes(32).toString('base64url')+'\n',{flag:'wx'})"
+docker compose up --build -d
 ```
 
-Файл ігнорується Git і не копіюється в образ. Після запуску відкрийте
-[кабінет викладача](http://localhost:3100/english-assessment/review/), увійдіть
-з ключем і створіть одноразовий код за іменем або ідентифікатором учасника.
-Код дійсний сім днів. Учасник вводить його перед стартом і погоджується на
-зберігання відповідей та знімків. Подія виходу з вкладки, оновлення сторінки
-або дострокове завершення перериває поточну спробу. Копіювання, вирізання,
-вставлення та перетягування блокуються в самій сторінці. Фіксація подій
-залежить від браузера й доступності мережі.
-
-Історія лежить у SQLite в Docker-томі `review-data`. Перезапуск контейнера
-зберігає історію й позначає активні спроби перерваними. Завершені й перервані
-спроби автоматично видаляються через 30 днів. Викладач також може видалити
-їх вручну. Звичайний `docker compose down` залишає томи, параметр `-v`
-видаляє їх разом з історією.
-
-## Формат та оцінювання
-
-- **Читання:** дев’ять завдань на розуміння коротких текстів і лексику.
-  Потрібно знайти зайве слово, визначити значення слова в контексті й вибрати
-  справжнє англійське слово.
-- **Слухання:** шість завдань із готовими WAV-файлами, вибором відповіді й
-  диктантом із частковим балом. У банку дев’ять записів для різних гілок.
-- **Письмо:** три завдання, практичне повідомлення, аргументована думка й
-  письмовий опис фото вокзалу.
-- **Говоріння:** два записи до 60 секунд, опис фото з Wikimedia Commons та
-  відповідь на запитання з прикладом.
-
-NestJS обирає одну з двох гілок після шести вступних завдань і надає питання
-по одному. Стан активного тесту зберігається в пам’яті одного процесу, а
-прийняті відповіді й журнал записуються до архіву після кожної події.
-
-Python підраховує читання й слухання за ключами відповіді. Попередньо навчена
-Whisper розпізнає два диктофонні записи. Qwen3 з рубрикою CEFR оцінює
-письмо й зміст усних відповідей за транскриптом. Вона також формує стислий
-аналіз сильних сторін, пріоритету для покращення та вправи. Статистика
-камери не передається моделі. Оцінка говоріння не враховує вимову та
-інтонацію. Якщо модель недоступна або тексту недостатньо, відповідна
-навичка залишається без бала. Рівні орієнтовні й призначені
-для підбору курсу. Потрібна окрема калібрація з викладачами для застосування
-в офіційній атестації.
-
-## Перевірка
-
-З каталогу `assessment`:
+`setup` creates the teacher sign-in key and the encryption key in `.review.env`, which Git ignores. It keeps values that
+already exist and prints no secrets. The first start downloads Whisper `base.en` and Qwen3 4B (about 2.5 GB). With an
+NVIDIA card scoring is much faster:
 
 ```powershell
-npm.cmd ci
-npm.cmd run build
-npm.cmd test
-python -m unittest discover -s grader
+docker compose -f compose.yml -f compose.gpu.yml up --build -d
 ```
 
-Playwright за замовчуванням тестує API і браузер без запуску мовних моделей.
-Для локального Docker задайте `ASSESSMENT_TEST_URL=http://127.0.0.1:3100`.
-Укажіть `ASSESSMENT_REVIEW_KEY` з локального `.review.env` у середовищі
-Playwright. Без Docker тестовий API використовує ключ із конфігурації Playwright.
-Для перевірки реального заліку письма й говоріння також задайте
-`ASSESSMENT_CHECK_AI=1` і вкажіть шляхи до змістовних тестових WAV у
-`ASSESSMENT_QA_PHOTO_WAV` та `ASSESSMENT_QA_OPINION_WAV`. Повний
-браузерний тест камери вмикається шляхом до тестового портрета в
-`ASSESSMENT_QA_PORTRAIT` і потребує доступу до файлів MediaPipe.
+| Address | What it is |
+|---|---|
+| http://localhost:3100/english-assessment/review/ | Teacher dashboard. Sign in with `ASSESSMENT_REVIEW_KEY` from `.review.env`. |
+| http://localhost:3100/english-assessment/ | Student page. It needs an invitation link. |
+| http://localhost:8025 | Mailpit. It catches every email on this computer, nothing is sent outside. |
 
-Фотографію для опису [community-market.webp](./public/media/community-market.webp)
-завантажено з [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Customers_shop_for_fruit_and_vegetables_at_an_outdoor_market_stall_in_daylight.jpg).
-Автор Shixart1985, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/).
-Розмір зменшено, формат змінено на WebP.
+`docker compose down` stops the services and keeps the data. Adding `-v` also deletes the stored results.
 
-Фото вокзалу [station-platform.webp](./public/media/station-platform.webp)
-завантажено з [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Platforms_at_Copenhagen_Central_Station_(2024)_(1).jpg).
-Автор [Kristoffer Trolle](https://www.kristoffertrolle.com/),
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-Розмір зменшено, формат змінено на WebP.
+## Settings
 
-Доріжки — записи людського читання з [LibriSpeech / LibriVox](https://www.openslr.org/12/),
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-Номери записів та атрибуція є у [списку джерел](./public/media/listening-sources.md).
+Defaults without secrets are in [compose.env](compose.env). Put your own values in `.review.env`, one `NAME=value` per line.
 
-## Маршрут на домені школи
+| Name | Meaning |
+|---|---|
+| `ASSESSMENT_REVIEW_KEY` | Teacher sign-in key, at least 24 characters. |
+| `ASSESSMENT_DATA_KEY` | Encrypts answers, recordings, snapshots and queued emails. If you lose it, stored data is unreadable. |
+| `ASSESSMENT_TEACHER_EMAIL` | Receives completion reports. Empty means only students get a report. |
+| `ASSESSMENT_PUBLIC_URL` | Address used in email links. |
+| `ASSESSMENT_COOKIE_SECURE` | `1` when the site is served over HTTPS. |
+| `ASSESSMENT_SMTP_HOST`, `_PORT`, `_SECURE`, `_USER`, `_PASS`, `_FROM` | Mail server. Set these to send real email. |
+| `ASSESSMENT_OLLAMA_MODEL` | Another local model. It is read from the shell. Recalibrate the scorer after changing it. |
 
-Розгорніть окремий стек на хості з HTTPS. На хості основного сайту спрямуйте
-запити до `/english-assessment` і `/english-assessment/*` на цей Next.js
-origin, зберігаючи префікс. NestJS, Python і Ollama залишаються у внутрішній
-мережі. Адресу NestJS Next.js отримує з `ASSESSMENT_API_URL` під час збірки.
-Зовнішній проксі повинен пропускати тіло голосового запиту до 1,5 МіБ і
-підтримувати тривале очікування відповіді при підсумковому оцінюванні.
-Перед відкриттям публічного доступу додайте ліміти запитів на зовнішньому
-проксі або доступ за запрошеннями.
+## Develop and test
+
+```powershell
+npm ci
+```
+
+```powershell
+npm run typecheck; npm run lint; npm run test:unit; npm run test:grader
+```
+
+Browser tests use a stand-in grader and mail server. Next.js fixes the API address at build time, so build for the test port first:
+
+```powershell
+$env:ASSESSMENT_API_URL = 'http://127.0.0.1:3111'; npm run build; npm run test:e2e
+```
+
+The checks with real models (speech, scoring, question generation, a complete live attempt) are described in
+[docs/ASSESSMENT.md](docs/ASSESSMENT.md#tests-and-measurements).
+
+Sources and licences of photos and recordings are on the credits page and in
+[public/media/listening-sources.md](public/media/listening-sources.md).
