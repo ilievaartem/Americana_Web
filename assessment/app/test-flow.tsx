@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { maxEventPhotos, mediaRetentionDays, reportRetentionDays, type Answer, type Attempt, type InvitationState, type InvitationView, type StartedAttempt } from '../shared/assessment'
 import { notCertificate } from '../shared/labels'
 import { Camera } from './camera'
@@ -110,7 +110,7 @@ function Setup({ view, devices, busy, error, onStart }: { view: InvitationView; 
   const { camera } = view.settings
   const resuming = view.state === 'started'
   const heading = useRef<HTMLHeadingElement>(null)
-  useEffect(() => { heading.current?.focus({ preventScroll: true }) }, [])
+  useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }) }, [])
   return <form className="setup content-transition" onSubmit={event => { event.preventDefault(); onStart(details) }}>
     <p className="section-label">Підготовка</p>
     <h1 ref={heading} tabIndex={-1}>{resuming ? 'Поверніться до тесту' : camera ? 'Перевірте камеру й мікрофон' : 'Перевірте мікрофон'}</h1>
