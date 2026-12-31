@@ -1,15 +1,23 @@
 {
   "name": "americana-english-assessment",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "scripts": {
-    "dev:web": "next dev --port 3100",
+    "assets": "node scripts/assets.mjs",
+    "setup": "node scripts/setup.mjs",
+    "dev:web": "npm run assets && next dev --port 3100",
     "dev:api": "tsc -p tsconfig.api.json && node dist-api/api/main.js",
-    "build": "npm run build:api && next build",
+    "build": "npm run assets && npm run build:api && next build",
     "build:api": "tsc -p tsconfig.api.json",
     "start:web": "next start --port 3100",
     "start:api": "node dist-api/api/main.js",
-    "test": "playwright test"
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.api.json --noEmit",
+    "test": "npm run test:unit && npm run test:e2e",
+    "test:unit": "npm run build:api && node --test tests/unit/*.test.mjs",
+    "test:grader": "python -m unittest discover -s grader",
+    "test:e2e": "node tests/support/fixtures.mjs && playwright test",
+    "simulate": "npm run build:api && node evals/simulate.mjs"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "0.10.32",
@@ -17,16 +25,23 @@
     "@nestjs/core": "^11.1.0",
     "@nestjs/platform-express": "^11.1.0",
     "next": "^16.0.0",
+    "nodemailer": "^11.4.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.58.0",
+    "@types/express": "^5.0.6",
     "@types/node": "^22.0.0",
+    "@types/nodemailer": "^8.0.2",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
-    "typescript": "^5.9.0"
+    "eslint": "^10.17.0",
+    "eslint-config-next": "^16.5.3",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.79.0"
   }
 }

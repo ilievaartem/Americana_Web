@@ -15,9 +15,11 @@ function encodeAudio(blob: Blob): Promise<string> {
   })
 }
 
-export function Recorder({ stream, blocked, onValue }: {
+export function Recorder({ stream, blocked, finish, onValue }: {
   stream: MediaStream | null
   blocked: boolean
+  /** Closes a running recording just before the task time ends. */
+  finish: boolean
   onValue: (value: VoiceAnswer | null) => void
 }) {
   const [recording, setRecording] = useState(false)
@@ -45,11 +47,8 @@ export function Recorder({ stream, blocked, onValue }: {
 
   useEffect(() => discard, [discard])
   useEffect(() => {
-    if (!blocked || recorder.current?.state !== 'recording') return
-    discard()
-    setRecording(false)
-    setMessage('Запис перервано. Відновіть перевірку камери й запишіть відповідь заново.')
-  }, [blocked, discard])
+    if (finish && recorder.current?.state === 'recording') recorder.current.stop()
+  }, [finish])
 
   function start() {
     const audioTracks = stream?.getAudioTracks().filter(track => track.readyState === 'live')

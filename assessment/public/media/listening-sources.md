@@ -1,6 +1,6 @@
 # Джерела аудіювання
 
-Ці файли містять живі голоси читців LibriVox з корпусу
+Файли `listen-*.wav` містять живі голоси читців LibriVox з корпусу
 [LibriSpeech (OpenSLR SLR12)](https://www.openslr.org/12/), підкорпус
 `dev-clean`. Укладачі корпусу: Vassil Panayotov, Guoguo Chen, Daniel Povey
 та Sanjeev Khudanpur. Матеріал використано за ліцензією
@@ -19,3 +19,10 @@
 | listen-h1.wav | 777-126732-0029 | [Запис 409](https://huggingface.co/datasets/openslr/librispeech_asr/viewer/clean/validation?row=409) |
 | listen-h2.wav | 3000-15664-0033 | [Запис 2002](https://huggingface.co/datasets/openslr/librispeech_asr/viewer/clean/validation?row=2002) |
 | listen-h3.wav | 3081-166546-0029 | [Запис 1603](https://huggingface.co/datasets/openslr/librispeech_asr/viewer/clean/validation?row=1603) |
+
+## Синтезовані доріжки
+
+Файли `dict-*.mp3`, `talk-*.mp3` і `scene-*.mp3` створено для цього тесту. Тексти оригінальні.
+Мовлення синтезує [Piper](https://github.com/rhasspy/piper) з голосами `en_US-ljspeech-high`,
+`en_US-norman-medium`, `en_US-john-medium` і `en_US-kristin-medium`, навченими на записах суспільного надбання.
+Повторне створення: `evals/make-audio.py`.

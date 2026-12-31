@@ -4,3 +4,9 @@ dist-api/
 __pycache__/
 .venv/
 .review.env
+public/mediapipe/
+test-results/
+playwright-report/
+node_modules/
+*.tsbuildinfo
+tests/fixtures/

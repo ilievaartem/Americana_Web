@@ -1,168 +1,138 @@
 'use client'
 
-import { useState, type FormEvent } from 'react'
-import { reviewRetentionDays, type ReviewDetail, type ReviewedAnswer, type ReviewSummary } from '../../shared/assessment'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { reportRetentionDays, type Invitation, type InvitationState, type ReviewSummary } from '../../shared/assessment'
+import { Frame } from '../frame'
+import { messageOf, request, RequestError } from '../request'
+import { AttemptDetail } from './attempt-detail'
+import { InvitationForm } from './invitation-form'
+import { QuestionBank } from './question-bank'
 
-const root = '/english-assessment/api/review'
-const labels = { active: 'Триває', completed: 'Завершено', interrupted: 'Перервано' }
-const exitLabels = {
-  'tab-hidden': 'Вкладка стала неактивною',
-  'page-left': 'Учасник залишив або оновив сторінку',
-  'candidate-ended': 'Учасник завершив спробу достроково',
-  'expired': 'Час спроби вичерпано',
-  'server-restarted': 'Сервіс перезапущено під час спроби',
-}
-const eventLabels: Record<string, string> = {
-  sideways: 'Погляд убік', down: 'Погляд униз', up: 'Погляд угору',
-  copy: 'Копіювання заблоковано', cut: 'Вирізання заблоковано',
-  paste: 'Вставлення заблоковано', drop: 'Перетягування заблоковано',
-}
-const dateTime = new Intl.DateTimeFormat('uk', { dateStyle: 'medium', timeStyle: 'short' })
+export type Overview = { attempts: ReviewSummary[]; invitations: Invitation[]; mail: { configured: boolean; teacher: boolean; waiting: number; failed: number } }
+export const dateTime = new Intl.DateTimeFormat('uk', { dateStyle: 'medium', timeStyle: 'short' })
+export const attemptStates = { active: 'Триває', grading: 'Оцінюється', completed: 'Завершено', interrupted: 'Перервано' }
+const invitationNames: Record<InvitationState, string> = { pending: 'Очікує', started: 'Розпочато', completed: 'Завершено', expired: 'Прострочено', revoked: 'Скасовано' }
+const tabs = { results: 'Результати', invitations: 'Запрошення', items: 'Нові питання' }
+type Tab = keyof typeof tabs
 
-async function reviewRequest<T>(path: string, key: string, method = 'GET', body?: object): Promise<T> {
-  const response = await fetch(root + path, {
-    method,
-    headers: { Authorization: 'Bearer ' + key, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
-    cache: 'no-store',
-  })
-  if (response.status === 401) throw new Error('Неправильний ключ викладача.')
-  if (response.status === 503) throw new Error('Перегляд тимчасово недоступний. Перевірте налаштування або обсяг архіву.')
-  if (!response.ok) throw new Error('Дію не виконано. Оновіть список і спробуйте ще раз.')
-  return response.status === 204 ? undefined as T : response.json()
+export function Issued({ link, sent }: { link: string; sent: boolean }) {
+  const [copied, setCopied] = useState(false)
+  return <div className="issued" role="status">
+    <p>{sent ? 'Запрошення надіслано. Це саме посилання:' : 'Передайте це посилання учневі. Показуємо його лише раз.'}</p>
+    <code data-testid="invitation-link">{link}</code>
+    <button type="button" className="secondary" onClick={() => void navigator.clipboard.writeText(link).then(() => setCopied(true))}>{copied ? 'Скопійовано' : 'Копіювати'}</button>
+  </div>
 }
 
-function AnswerEntry({ entry }: { entry: ReviewedAnswer }) {
-  const { task, value, credit } = entry
-  const prefix = '/english-assessment'
-  return <>
-    <p lang="en"><strong>{task.prompt}</strong></p>
-    {task.passage && <p className="fine" lang="en">{task.passage}</p>}
-    {task.imageSrc && (
-      // The task image is a local asset shipped with the question bank.
-      // eslint-disable-next-line @next/next/no-img-element
-      <img className="task-image" src={prefix + task.imageSrc} alt={task.imageAlt ?? 'Зображення із завдання'} />
-    )}
-    {task.audioSrc && <audio controls preload="none" src={prefix + task.audioSrc} aria-label="Аудіо завдання" />}
-    {typeof value === 'object'
-      ? <audio controls preload="none" aria-label="Голосова відповідь" src={`data:${value.mimeType};base64,${value.audioBase64}`} />
-      : <p className="review-answer" lang="en">{typeof value === 'number' ? task.options?.[value] : value}</p>}
-    {credit !== undefined && <p className="fine">Бал {new Intl.NumberFormat('uk', { maximumFractionDigits: 2 }).format(credit)} з 1</p>}
-  </>
+function SignIn({ onDone }: { onDone: () => void }) {
+  const [key, setKey] = useState('')
+  const [error, setError] = useState('')
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    try {
+      await request('teacher/session', { body: { key } })
+      onDone()
+    } catch (failure) { setError(failure instanceof RequestError && failure.status === 401 ? 'Неправильний ключ викладача.' : messageOf(failure)) }
+  }
+  return <section className="setup report">
+    <h1>Кабінет викладача</h1>
+    <form className="writing invite-field" onSubmit={submit}>
+      <label htmlFor="review-key">Ключ викладача</label>
+      <input id="review-key" type="password" autoComplete="current-password" value={key} onChange={event => setKey(event.target.value)} required />
+      <button className="primary">Увійти</button>
+      {error && <p className="error" role="alert">{error}</p>}
+    </form>
+  </section>
 }
 
 export function ReviewWorkspace() {
-  const [key, setKey] = useState('')
-  const [signedIn, setSignedIn] = useState(false)
-  const [attempts, setAttempts] = useState<ReviewSummary[]>([])
-  const [detail, setDetail] = useState<ReviewDetail | null>(null)
-  const [candidate, setCandidate] = useState('')
-  const [invitation, setInvitation] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [data, setData] = useState<Overview | null>(null)
+  const [signedOut, setSignedOut] = useState(false)
+  const [tab, setTab] = useState<Tab>('results')
+  const [selected, setSelected] = useState<string | null>(null)
+  const [issued, setIssued] = useState<{ link: string; sent: boolean } | null>(null)
+  const [search, setSearch] = useState('')
   const [error, setError] = useState('')
 
-  async function run(action: () => Promise<void>) {
-    if (busy) return
-    setBusy(true)
+  const refresh = useCallback(() => request<Overview>('teacher/overview').then(found => {
+    setData(found)
+    setSignedOut(false)
+  }).catch(failure => {
+    if (failure instanceof RequestError && failure.status === 401) {
+      setData(null)
+      setSignedOut(true)
+    } else setError(messageOf(failure))
+  }), [])
+  useEffect(() => {
+    // The teacher's email links straight to one attempt.
+    const open = () => {
+      const id = /^#attempt=([\w-]{36})$/.exec(window.location.hash)?.[1] ?? null
+      setSelected(id)
+      if (id) setTab('results')
+    }
+    open()
+    void refresh()
+    window.addEventListener('hashchange', open)
+    return () => window.removeEventListener('hashchange', open)
+  }, [refresh])
+
+  const run = (action: () => Promise<void>) => {
     setError('')
-    try { await action() }
-    catch (failure) { setError(failure instanceof Error ? failure.message : 'Не вдалося виконати дію.') }
-    finally { setBusy(false) }
+    action().then(refresh).catch(failure => setError(messageOf(failure)))
   }
+  const close = () => { history.replaceState(null, '', window.location.pathname); setSelected(null) }
 
-  async function refresh() {
-    setAttempts(await reviewRequest<ReviewSummary[]>('/attempts/', key))
-  }
-
-  function signIn(event: FormEvent) {
-    event.preventDefault()
-    void run(async () => { await refresh(); setSignedIn(true) })
-  }
-
-  function issue(event: FormEvent) {
-    event.preventDefault()
-    void run(async () => {
-      setInvitation('')
-      const { code } = await reviewRequest<{ code: string }>('/invitations/', key, 'POST', { candidate })
-      setInvitation(code)
-      setCandidate('')
-    })
-  }
-
-  return <main className="shell">
-    <header className="header"><span className="header-label">Americana English</span><span>Перегляд спроб</span></header>
-    {!signedIn ? <section className="setup review-login">
-      <h1>Кабінет викладача</h1>
-      <form className="writing invite-field" onSubmit={signIn}>
-        <label htmlFor="review-key">Ключ викладача</label>
-        <input id="review-key" type="password" autoComplete="current-password" value={key} onChange={event => setKey(event.target.value)} required />
-        <button className="primary" disabled={busy}>Увійти</button>
-      </form>
-    </section> : <section className="report review-workspace">
-      <div className="review-toolbar">
-        <h1>Спроби тесту</h1>
-        <button className="text-button" disabled={busy} onClick={() => {
-          setDetail(null); setAttempts([]); setInvitation(''); setCandidate(''); setKey(''); setSignedIn(false)
-        }}>Вийти</button>
-      </div>
-      <form className="writing invite-field" onSubmit={issue}>
-        <label htmlFor="candidate-name">Ім’я або ідентифікатор учасника</label>
-        <input id="candidate-name" value={candidate} onChange={event => setCandidate(event.target.value)} maxLength={100} required />
-        <button className="primary" disabled={busy || !candidate.trim()}>Створити запрошення</button>
-      </form>
-      {invitation && <div className="notice" role="status">
-        Передайте учаснику цей одноразовий код. Він дійсний 7 днів.
-        <div><code data-testid="invitation-code">{invitation}</code></div>
-      </div>}
-      <div className="review-toolbar">
-        <p className="fine">Історія, відповіді та знімки зберігаються до {reviewRetentionDays} днів.</p>
-        <button className="secondary" disabled={busy} onClick={() => void run(async () => {
-          await refresh()
-          if (detail) setDetail(await reviewRequest<ReviewDetail>('/attempts/' + detail.id + '/', key))
-        })}>Оновити</button>
-      </div>
-      {!attempts.length && <p>Спроб ще немає.</p>}
-      <ul className="review-attempts">
-        {attempts.map(item => <li key={item.id}>
-          <button type="button" className="secondary" disabled={busy} aria-pressed={detail?.id === item.id}
-            onClick={() => void run(async () => setDetail(await reviewRequest<ReviewDetail>('/attempts/' + item.id + '/', key)))}>
-            <strong>{item.candidate}</strong><span>{dateTime.format(item.startedAt)} · {labels[item.status]} · {item.answerCount} відповідей</span>
-          </button>
-        </li>)}
-      </ul>
-      {detail && <section className="feedback review-detail" data-testid="review-detail" aria-label="Відомості про спробу">
-        <h2>{detail.candidate}</h2>
-        <p>{labels[detail.status]}{detail.reason && ' · ' + exitLabels[detail.reason]}{detail.result && ' · CEFR ' + detail.result.level}</p>
-        {detail.result?.analysis && <dl className="analysis-list">
-          <div><dt>Що вдалося</dt><dd>{detail.result.analysis.strengths}</dd></div>
-          <div><dt>Над чим попрацювати</dt><dd>{detail.result.analysis.priority}</dd></div>
-          <div><dt>Вправа</dt><dd>{detail.result.analysis.practice}</dd></div>
-        </dl>}
-        <h3>Події під час тесту</h3>
-        <p className="fine">Напрямок погляду визначається приблизно. Оцінка CEFR залежить від мовних відповідей.</p>
-        {detail.events.length ? <ul className="review-events">
-          {detail.events.map((event, index) => <li key={index}>
-            <p>{dateTime.format(event.at)} · Завдання {event.position} · {eventLabels[event.detail]}</p>
-            {event.photo && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={'data:image/jpeg;base64,' + event.photo} alt={eventLabels[event.detail] + ', завдання ' + event.position} />
-            )}
-          </li>)}
-        </ul> : <p>Подій немає.</p>}
-        <h3>Відповіді учасника</h3>
-        {detail.answers.length ? <ol className="review-answers">
-          {detail.answers.map(entry => <li key={entry.task.id}><AnswerEntry entry={entry} /></li>)}
-        </ol> : <p>Відправлених відповідей немає.</p>}
-        {detail.status !== 'active' && <button className="secondary" disabled={busy} onClick={() => {
-          if (!window.confirm('Видалити цю спробу разом із відповідями та знімками?')) return
-          void run(async () => {
-            await reviewRequest('/attempts/' + detail.id + '/', key, 'DELETE')
-            setDetail(null)
-            await refresh()
-          })
-        }}>Видалити спробу</button>}
-      </section>}
-    </section>}
+  if (!data) return <Frame label="Кабінет викладача">{signedOut ? <SignIn onDone={refresh} /> : <p className="setup report" role={error ? 'alert' : 'status'}>{error || 'Завантажуємо…'}</p>}</Frame>
+  const matches = (item: { candidate: string; email: string }) => (item.candidate + ' ' + item.email).toLowerCase().includes(search.trim().toLowerCase())
+  const { mail } = data
+  return <Frame label="Кабінет викладача">
+    <div className="review-toolbar tabs">
+      <nav aria-label="Розділи">{(Object.keys(tabs) as Tab[]).map(name => <button key={name} type="button" className="tab" aria-current={tab === name ? 'page' : undefined}
+        onClick={() => { setTab(name); close() }}>{tabs[name]}</button>)}</nav>
+      <div><button className="text-button" onClick={() => void refresh()}>Оновити</button> <button className="text-button" onClick={() => run(async () => { await request('teacher/session', { method: 'DELETE' }) })}>Вийти</button></div>
+    </div>
     {error && <p className="error" role="alert">{error}</p>}
-  </main>
+    {!mail.configured && <p className="notice">Поштовий сервер не налаштовано. Листи чекають у черзі: {mail.waiting}.</p>}
+    {mail.configured && !mail.teacher && <p className="notice">Адресу викладача не вказано, тому звіти приходять лише учням.</p>}
+    {mail.failed > 0 && <p className="notice">Не вдалося доставити листів: {mail.failed}. Перевірте налаштування пошти.</p>}
+
+    {tab === 'results' && (selected
+      ? <AttemptDetail key={selected} id={selected} onClose={close} onChanged={refresh} />
+      : <section className="review-section">
+        <div className="review-toolbar"><h1>Результати</h1><label className="search"><span className="sr-only">Пошук за ім’ям або поштою</span>
+          <input type="search" placeholder="Ім’я або пошта" value={search} onChange={event => setSearch(event.target.value)} /></label></div>
+        {data.attempts.filter(matches).length ? <div className="table-wrap"><table>
+          <thead><tr><th>Учень</th><th>Дата</th><th>Стан</th><th>Рівень</th><th>Події</th></tr></thead>
+          <tbody>{data.attempts.filter(matches).map(item => <tr key={item.id}>
+            <td><a href={'#attempt=' + item.id}>{item.candidate || 'Без імені'}</a><span className="fine">{item.email}</span></td>
+            <td>{dateTime.format(item.startedAt)}</td><td>{attemptStates[item.status]}</td>
+            <td>{item.level ? <><strong>{item.level}</strong>{item.score !== null && ` · ${item.score}`}</> : '—'}</td><td>{item.eventCount || '—'}</td>
+          </tr>)}</tbody></table></div>
+          : <p>{search ? 'Нічого не знайдено.' : 'Спроб ще немає. Створіть запрошення, щоб учень міг почати.'}</p>}
+        <p className="fine">Результати зберігаються {reportRetentionDays} днів, потім видаляються автоматично.</p>
+      </section>)}
+
+    {tab === 'invitations' && <section className="review-section">
+      <h1>Запрошення</h1>
+      <InvitationForm canSend={mail.configured} onIssued={(link, sent) => { setIssued({ link, sent }); void refresh() }} />
+      {issued && <Issued key={issued.link} {...issued} />}
+      {data.invitations.length > 0 && <div className="table-wrap"><table>
+        <thead><tr><th>Учень</th><th>Стан</th><th>Діє до</th><th>Дії</th></tr></thead>
+        <tbody>{data.invitations.map(item => <tr key={item.id} data-state={item.state}>
+          <td>{item.candidate || 'Без імені'}<span className="fine">{item.email}</span></td>
+          <td>{invitationNames[item.state]}</td><td>{dateTime.format(item.expiresAt)}</td>
+          <td><div className="row-actions">
+            {['pending', 'expired'].includes(item.state) && <button className="text-button" onClick={() => run(async () => {
+              const send = Boolean(item.email && mail.configured)
+              const { link } = await request<{ link: string }>(`teacher/invitations/${item.id}/resend`, { body: { send } })
+              setIssued({ link, sent: send })
+            })}>{item.email && mail.configured ? 'Надіслати знову' : 'Нове посилання'}</button>}
+            {['pending', 'started', 'expired'].includes(item.state) && <button className="text-button" onClick={() => {
+              if (window.confirm(item.state === 'started' ? 'Скасувати запрошення й перервати тест учня?' : 'Скасувати запрошення?')) run(async () => { await request(`teacher/invitations/${item.id}/revoke`, { method: 'POST' }) })
+            }}>Скасувати</button>}
+            {item.attemptId && <a href={'#attempt=' + item.attemptId}>Відкрити спробу</a>}
+          </div></td></tr>)}</tbody></table></div>}
+    </section>}
+    {tab === 'items' && <QuestionBank />}
+  </Frame>
 }

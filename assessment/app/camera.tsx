@@ -1,25 +1,21 @@
 'use client'
 
 import { useEffect, useRef } from 'react'
-import type { FaceLandmarker } from '@mediapipe/tasks-vision'
-import { classifyAttention, maxSampleGapMs, sustainedGazeMs, type CameraSignal } from './attention'
+import type { FaceLandmarker, ObjectDetector } from '@mediapipe/tasks-vision'
+import { classifyFace, type CameraSignal } from './monitor'
+import { basePath } from './request'
 
-export type CameraStatus = Exclude<CameraSignal, 'blink'> | 'off' | 'loading' | 'closed' | 'stalled' | 'failed'
-export const cameraMessages: Record<CameraStatus, string> = {
-  off: 'Камера вимкнена',
-  loading: 'Перевіряємо зображення…',
-  center: 'Обличчя в кадрі',
-  sideways: 'Поверніть погляд до екрана.',
-  down: 'Підніміть погляд до екрана.',
-  up: 'Опустіть погляд до екрана.',
-  closed: 'Розплющте очі й погляньте на екран.',
-  missing: 'Розмістіть обличчя в межах кадру.',
-  multiple: 'Залиште в кадрі лише одну людину.',
-  stalled: 'Відео перервано. Перевірте, чи камера працює.',
-  failed: 'Аналіз камери недоступний. Перевірте підключення й повторіть.',
+export type CameraStatus = Exclude<CameraSignal, 'blink'> | 'off' | 'loading' | 'stalled' | 'failed'
+export type FrameHandler = (signal: CameraSignal, phoneScore: number, now: number, snapshot: () => string | undefined) => void
+const cameraMessages: Record<CameraStatus, string> = {
+  off: 'Камера вимкнена', loading: 'Перевіряємо зображення…', center: 'Обличчя в кадрі',
+  sideways: 'Погляд убік', down: 'Погляд униз', up: 'Погляд угору',
+  missing: 'Обличчя не видно. Сядьте ближче до центру кадру.', multiple: 'У кадрі кілька людей.',
+  stalled: 'Відео перервано. Перевірте камеру.', failed: 'Не вдалося запустити перевірку камери. Повторіть спробу.',
 }
+const intervalMs = 220
 
-function cameraSnapshot(video: HTMLVideoElement) {
+function snapshotOf(video: HTMLVideoElement) {
   if (!video.videoWidth || !video.videoHeight) return undefined
   const canvas = document.createElement('canvas')
   const scale = Math.min(1, 320 / Math.max(video.videoWidth, video.videoHeight))
@@ -31,12 +27,12 @@ function cameraSnapshot(video: HTMLVideoElement) {
   return canvas.toDataURL('image/jpeg', 0.65).split(',')[1]
 }
 
-export function Camera({ stream, status, allowDown, onStatus, onSample }: {
+/** Runs both detectors in the browser. Frames leave it only as the small snapshot attached to an event. */
+export function Camera({ stream, status, onStatus, onFrame }: {
   stream: MediaStream | null
   status: CameraStatus
-  allowDown: boolean
   onStatus: (value: CameraStatus) => void
-  onSample: (value: CameraSignal | null, now: number, snapshot?: () => string | undefined) => void
+  onFrame: FrameHandler
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
 
@@ -44,29 +40,48 @@ export function Camera({ stream, status, allowDown, onStatus, onSample }: {
     const video = videoRef.current
     if (!video || !stream) return
     let active = true
-    let model: FaceLandmarker | undefined
+    let faces: FaceLandmarker | undefined
+    let objects: ObjectDetector | undefined
     let ticker: number | undefined
-    let pending: Exclude<CameraSignal, 'blink'> | null = null
+    let pending: CameraStatus = 'loading'
     let pendingSince = 0
-    let lastFrameTime = -1
-    let lastSample = 0
-    let blinkSince: number | null = null
-
-    const suspend = () => {
-      pending = null
-      blinkSince = null
-      lastSample = performance.now()
-      onSample(null, lastSample)
-      onStatus('stalled')
-    }
-
+    let lastFrame = -1
+    let lastSample = performance.now()
+    let turn = 0
+    let phoneScore = 0
     const track = stream.getVideoTracks()[0]
-    track?.addEventListener('ended', suspend)
-    track?.addEventListener('mute', suspend)
-    const handleVisibility = () => {
-      if (document.hidden) suspend()
+    const stalled = () => { pending = 'stalled'; onStatus('stalled') }
+    track?.addEventListener('ended', stalled)
+    track?.addEventListener('mute', stalled)
+
+    function tick() {
+      if (!video || !faces || document.hidden) return
+      const now = performance.now()
+      if (track?.muted || track?.readyState !== 'live' || video.readyState < 2 || video.currentTime === lastFrame) {
+        if (now - lastSample > 2000) stalled()
+        return
+      }
+      lastSample = now
+      lastFrame = video.currentTime
+      try {
+        const signal = classifyFace(faces.detectForVideo(video, now))
+        turn += 1
+        // Object detection is heavier, so it runs on every third frame and its answer is reused in between.
+        if (objects && turn % 3 === 0) {
+          phoneScore = Math.max(0, ...objects.detectForVideo(video, now).detections.flatMap(found => found.categories.map(category => category.score)))
+        }
+        onFrame(signal, phoneScore, now, () => snapshotOf(video))
+        if (signal === 'blink') return
+        if (signal !== pending) {
+          pending = signal
+          pendingSince = now
+        }
+        if (now - pendingSince >= (signal === 'center' ? 600 : 1500)) onStatus(signal)
+      } catch {
+        window.clearInterval(ticker)
+        onStatus('failed')
+      }
     }
-    document.addEventListener('visibilitychange', handleVisibility)
 
     async function start() {
       if (!video || !stream) return
@@ -74,82 +89,38 @@ export function Camera({ stream, status, allowDown, onStatus, onSample }: {
         onStatus('loading')
         video.srcObject = new MediaStream(stream.getVideoTracks())
         await video.play()
-        if (!active) return
-        const { FilesetResolver, FaceLandmarker } = await import('@mediapipe/tasks-vision')
-        const assets = await FilesetResolver.forVisionTasks(
-          'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32/wasm',
-        )
-        if (!active) return
-        const loaded = await FaceLandmarker.createFromOptions(assets, {
-          baseOptions: {
-            modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
-            delegate: 'CPU',
-          },
-          runningMode: 'VIDEO',
-          numFaces: 2,
-          outputFaceBlendshapes: true,
+        const { FilesetResolver, FaceLandmarker, ObjectDetector } = await import('@mediapipe/tasks-vision')
+        const root = basePath + '/mediapipe/'
+        const assets = await FilesetResolver.forVisionTasks(root + 'wasm')
+        const loadedFaces = await FaceLandmarker.createFromOptions(assets, {
+          baseOptions: { modelAssetPath: root + 'face_landmarker.task', delegate: 'CPU' },
+          runningMode: 'VIDEO', numFaces: 2, outputFaceBlendshapes: true,
         })
-        if (!active) {
-          loaded.close()
-          return
-        }
-        model = loaded
-        lastSample = performance.now()
-        ticker = window.setInterval(() => {
-          if (!model || document.hidden) return
-          const now = performance.now()
-          if (track?.muted || track?.readyState !== 'live' || video.readyState < 2 || video.currentTime === lastFrameTime) {
-            if (now - lastSample > 1600) suspend()
-            return
-          }
-          if (now - lastSample > maxSampleGapMs) {
-            pending = null
-            blinkSince = null
-          }
-          lastSample = now
-          lastFrameTime = video.currentTime
-          try {
-            const signal = classifyAttention(model.detectForVideo(video, now))
-            onSample(signal, now, () => cameraSnapshot(video))
-            if (signal === 'blink') {
-              blinkSince ??= now
-              if (now - blinkSince >= sustainedGazeMs) {
-                pending = null
-                onStatus('closed')
-              }
-              return
-            }
-            blinkSince = null
-            if (signal !== pending) {
-              pending = signal
-              pendingSince = now
-            }
-            const hold = signal === 'center' ? 650 : signal === 'missing' || signal === 'multiple' ? 1100 : sustainedGazeMs
-            if (now - pendingSince >= hold) onStatus(signal)
-          } catch {
-            window.clearInterval(ticker)
-            onSample(null, now)
-            onStatus('failed')
-          }
-        }, 220)
-      } catch {
-        if (active) onStatus('failed')
-      }
+        if (!active) return loadedFaces.close()
+        faces = loadedFaces
+        ticker = window.setInterval(tick, intervalMs)
+        const loadedObjects = await ObjectDetector.createFromOptions(assets, {
+          baseOptions: { modelAssetPath: root + 'efficientdet_lite0.tflite', delegate: 'CPU' },
+          runningMode: 'VIDEO', scoreThreshold: 0.5, categoryAllowlist: ['cell phone'],
+        }).catch(() => undefined)
+        if (active) objects = loadedObjects
+        else loadedObjects?.close()
+      } catch { if (active) onStatus('failed') }
     }
     void start()
     return () => {
       active = false
-      track?.removeEventListener('ended', suspend)
-      track?.removeEventListener('mute', suspend)
-      document.removeEventListener('visibilitychange', handleVisibility)
+      track?.removeEventListener('ended', stalled)
+      track?.removeEventListener('mute', stalled)
       window.clearInterval(ticker)
       video.srcObject = null
-      model?.close()
+      faces?.close()
+      objects?.close()
     }
-  }, [stream, onStatus, onSample])
+  }, [stream, onStatus, onFrame])
 
   return <aside className="camera" aria-label="Перевірка камери">
-    <div className="camera-heading"><strong>Камера</strong><span>Локальний перегляд</span></div>
+    <div className="camera-heading"><strong>Камера</strong><span>Обробка на вашому пристрої</span></div>
     <div className="viewfinder">
       {stream
         ? <video ref={videoRef} autoPlay muted playsInline aria-label="Локальний перегляд камери" />
@@ -159,8 +130,6 @@ export function Camera({ stream, status, allowDown, onStatus, onSample }: {
           </svg>
         </div>}
     </div>
-    <p data-testid="camera-status" data-status={status} data-ready={status === 'center' || allowDown && status === 'down'} role="status">
-      {allowDown && status === 'down' ? 'Погляд униз під час введення' : cameraMessages[status]}
-    </p>
+    <p data-testid="camera-status" data-status={status} data-ready={status === 'center'} role="status">{cameraMessages[status]}</p>
   </aside>
 }

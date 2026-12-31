@@ -1,3 +1,5 @@
+# Local use only. Every port is bound to this computer.
+name: americana-assessment
 services:
   web:
     build:
@@ -16,6 +18,7 @@ services:
       ASSESSMENT_GRADER_URL: http://grader:3102
       ASSESSMENT_REVIEW_DB: /assessment-data/review.sqlite
     env_file:
+      - compose.env
       - path: .review.env
         required: false
     volumes:
@@ -23,6 +26,14 @@ services:
     depends_on:
       grader:
         condition: service_healthy
+      mailpit:
+        condition: service_started
+  mailpit:
+    image: axllent/mailpit:v1.27
+    environment:
+      MP_MAX_MESSAGES: 200
+    ports:
+      - "127.0.0.1:8025:8025"
   grader:
     build:
       context: .

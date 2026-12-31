@@ -1,0 +1,10 @@
+# Runs the language model on an NVIDIA GPU: docker compose -f compose.yml -f compose.gpu.yml up
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

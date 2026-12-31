@@ -1,473 +1,311 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { clipboardActions, gazeDirections, maxGazePhotos, reviewRetentionDays, type Answer, type Attempt, type ExitReason, type Result, type Task, type VoiceAnswer } from '../shared/assessment'
-import { createAttentionTracker, type CameraSignal } from './attention'
-import { Camera, type CameraStatus } from './camera'
-import { Recorder } from './recorder'
+import { maxEventPhotos, mediaRetentionDays, reportRetentionDays, type Answer, type Attempt, type InvitationState, type InvitationView, type StartedAttempt } from '../shared/assessment'
+import { notCertificate } from '../shared/labels'
+import { Camera } from './camera'
+import { useDevices, type Devices } from './devices'
+import { Frame } from './frame'
+import { useObserver } from './observer'
+import { Clock, isTyping, Question } from './question'
+import { ReportView } from './report-view'
+import { basePath, messageOf, request, RequestError } from './request'
 
-const basePath = '/english-assessment'
-const skills = { reading: 'Читання', listening: 'Аудіювання', writing: 'Письмо', speaking: 'Говоріння' } as const
-const skillList = Object.keys(skills) as (keyof typeof skills)[]
-const exerciseLabels = {
-  'odd-word': 'Зайве слово',
-  'word-in-context': 'Слово в контексті',
-  'real-word': 'Розпізнавання слів',
-  'photo-description': 'Опис фото',
-} as const
-const exerciseFormats = [
-  ['Читання', 'Знайдіть зайве слово, доповніть речення та дайте відповіді за текстом.'],
-  ['Аудіювання', 'Прослухайте уривки та запишіть почуте.'],
-  ['Письмо', 'Напишіть коротке повідомлення, висловіть думку й опишіть фото.'],
-  ['Говоріння', 'Опишіть фото й запишіть відповідь на запитання.'],
+const sections = [
+  ['Адаптивна частина', 'До 22 завдань: читання, аудіювання, граматика й лексика. Складність змінюється за вашими відповідями.'],
+  ['Письмо', 'Опишіть фото й дайте розгорнуту відповідь.'],
+  ['Говоріння', 'Опишіть фото, розкажіть про тему та дайте відповідь у розмовній ситуації.'],
 ]
-const directions = { sideways: 'Вбік', down: 'Униз', up: 'Угору' }
-const episodePlural = new Intl.PluralRules('uk')
-const episodeForms: Partial<Record<Intl.LDMLPluralRule, string>> = { one: 'епізод', few: 'епізоди' }
-
-function isTypedTask(task: Task) {
-  return task.kind === 'writing' || task.kind === 'dictation'
+const closed: Partial<Record<InvitationState, string>> = {
+  completed: 'Цей тест уже завершено. Результат надіслано на пошту, якщо ви її вказали.',
+  expired: 'Термін дії запрошення минув. Попросіть викладача надіслати нове.',
+  revoked: 'Викладач скасував це запрошення. Попросіть нове.',
 }
-
-function durationLabel(milliseconds: number) {
-  const seconds = Math.floor(milliseconds / 1000)
-  if (milliseconds > 0 && seconds === 0) return 'менше ніж 1 с'
-  if (seconds < 60) return seconds + ' с'
-  return Math.floor(seconds / 60) + ' хв ' + seconds % 60 + ' с'
+type Session = { token: string; id?: string; key?: string }
+const storageKey = 'assessment-session'
+const readSession = (): Session | null => {
+  try { return JSON.parse(sessionStorage.getItem(storageKey) ?? 'null') } catch { return null }
 }
+const saveSession = (session: Session) => sessionStorage.setItem(storageKey, JSON.stringify(session))
+/** Accepts a whole link or only its secret part. */
+const tokenOf = (text: string) => /(?:#invite=|^)([\w-]{32})$/.exec(text.trim())?.[1]
 
-async function post(path: string, data: object): Promise<Attempt> {
-  const response = await fetch(basePath + '/api' + path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
-  })
-  if (response.status === 401) throw new Error('Код недійсний, прострочений або вже використаний.')
-  if (response.status === 410) throw new Error('Цю спробу завершено. Для нової потрібен новий код.')
-  if (response.status === 409) throw new Error('Відповідь ще обробляється. Спробуйте повторити за кілька секунд.')
-  if (response.status === 413) throw new Error('Запис завеликий. Запишіть коротшу відповідь.')
-  if (response.status === 400) throw new Error('Відповідь не прийнято. Перевірте дані або спробуйте перезаписати голос.')
-  if (!response.ok) throw new Error('Сервіс тимчасово недоступний. Спробуйте ще раз.')
-  return response.json()
-}
-
-function sendExamEvent(id: string, route: 'interrupt' | 'events', body: object) {
-  void fetch(basePath + '/api/attempts/' + id + '/' + route + '/', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    keepalive: route === 'interrupt',
-  }).catch(() => undefined)
-}
-
-function Clock({ expiresAt }: { expiresAt: number }) {
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [])
-  const left = Math.max(0, Math.ceil((expiresAt - now) / 1000))
-  const time = String(Math.floor(left / 60)) + ':' + String(left % 60).padStart(2, '0')
-  return <span className="clock" aria-label={'Залишилось ' + time}>{time}</span>
-}
-
-function Question({ task, busy, blocked, stream, last, onAnswer }: {
-  task: Task
-  busy: boolean
-  blocked: boolean
-  stream: MediaStream | null
-  last: boolean
-  onAnswer: (value: Answer) => void
-}) {
-  const [choice, setChoice] = useState<number | null>(null)
-  const [draft, setDraft] = useState('')
-  const [voice, setVoice] = useState<VoiceAnswer | null>(null)
-  const [audioError, setAudioError] = useState(false)
-  const heading = useRef<HTMLHeadingElement>(null)
-  const words = draft.trim().split(/\s+/).filter(Boolean).length
-  const textAnswer = isTypedTask(task)
-  const answer = task.kind === 'choice' ? choice : task.kind === 'speaking' ? voice : draft.trim() || null
-
-  useEffect(() => { heading.current?.focus({ preventScroll: true }) }, [])
-
-  function submit(event: FormEvent) {
+function Entry({ onToken }: { onToken: (token: string) => void }) {
+  const [link, setLink] = useState('')
+  const [wrong, setWrong] = useState(false)
+  function open(event: FormEvent) {
     event.preventDefault()
-    if (!busy && !blocked && answer !== null) onAnswer(answer)
+    const token = tokenOf(link)
+    if (token) onToken(token)
+    else setWrong(true)
   }
-
-  return <form className="question content-transition" data-format={task.format} onSubmit={submit}>
-    <p className="section-label">{skills[task.skill]}{task.format && ' · ' + exerciseLabels[task.format]}</p>
-    <h1 ref={heading} tabIndex={-1} lang="en">{task.prompt}</h1>
-    {task.guidance && <p className="form-note">{task.guidance}</p>}
-    {task.passage && <p className="passage" lang="en">{task.passage}</p>}
-    {task.imageSrc && (
-      // The image is a local assessment prompt with no network dependency.
-      // eslint-disable-next-line @next/next/no-img-element
-      <img className="task-image" data-testid="task-image" src={basePath + task.imageSrc} alt={task.imageAlt ?? 'Фото для завдання'} />
-    )}
-    {task.audioSrc && <div className="audio-prompt">
-      <audio controls controlsList="nodownload" preload="metadata" src={basePath + task.audioSrc} aria-label="Аудіо завдання" onError={() => setAudioError(true)} />
-      {audioError && <p role="alert" className="form-note">Не вдалося завантажити аудіо. Почніть нову спробу, коли відновиться з’єднання.</p>}
-    </div>}
-    {task.options && <fieldset className="options" disabled={busy}>
-      <legend className="sr-only">Варіанти відповіді</legend>
-      {task.options.map((option, index) => <label key={option} data-selected={choice === index}>
-        <input type="radio" name="answer" checked={choice === index} onChange={() => setChoice(index)} />
-        <span className="option-letter" aria-hidden="true">{String.fromCharCode(65 + index)}</span>
-        <span lang="en">{option}</span>
-      </label>)}
-    </fieldset>}
-    {textAnswer && <div className="writing">
-      <label htmlFor="sample">{task.kind === 'dictation' ? 'Почуте речення англійською' : 'Відповідь англійською'}</label>
-      <textarea id="sample" lang="en" rows={task.kind === 'dictation' ? 3 : 7} maxLength={task.kind === 'dictation' ? 300 : 2000}
-        spellCheck={false} autoComplete="off" autoCorrect="off" value={draft} disabled={busy} onChange={event => setDraft(event.target.value)} />
-      {task.kind === 'writing' && <span className="form-note">Слів: {words}. Не додавайте особисті дані.</span>}
-    </div>}
-    {task.kind === 'speaking' && <Recorder stream={stream} blocked={blocked || busy} onValue={setVoice} />}
-    <div className="actions">
-      <button className="primary" data-testid="submit-answer" disabled={busy || blocked || answer === null}>
-        {busy ? 'Обробляємо…' : last ? 'Отримати результат' : 'Далі'}
-      </button>
-      {busy && last && <span role="status">Розпізнаємо записи й оцінюємо відповіді. Це може тривати кілька хвилин.</span>}
-    </div>
+  return <form className="invite-field writing" onSubmit={open}>
+    <label htmlFor="invitation">Посилання із запрошення</label>
+    <input id="invitation" value={link} autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby="invitation-help" onChange={event => { setLink(event.target.value); setWrong(false) }} />
+    <button className="primary">Відкрити запрошення</button>
+    <p id="invitation-help" className="requirements" role={wrong ? 'alert' : undefined}>{wrong ? 'Це не схоже на посилання із запрошення. Скопіюйте його повністю.' : 'Посилання надсилає викладач.'}</p>
   </form>
 }
 
-function Report({ result, reset }: { result: Result; reset: () => void }) {
+function Welcome({ view, onToken, onContinue }: { view: InvitationView | null; onToken: (token: string) => void; onContinue: () => void }) {
+  const shut = view && closed[view.state]
+  return <section className="hero content-transition">
+    <div className="hero-copy">
+      <p className="section-label">Вступний тест Americana</p>
+      <h1>Дізнайтеся свій рівень англійської</h1>
+      {!view && <><p className="intro-description">Тест підлаштовується під ваші відповіді й показує орієнтовний рівень за шкалою CEFR.</p><Entry onToken={onToken} /></>}
+      {shut && <p className="intro-description" role="status" data-testid="invitation-closed">{shut}</p>}
+      {view && !shut && <>
+        <p className="intro-description">{view.candidate ? `${view.candidate}, в` : 'В'}ас запросив викладач. Тест підлаштовується під ваші відповіді й показує орієнтовний рівень за шкалою CEFR.</p>
+        <button className="primary" onClick={onContinue}>{view.state === 'started' ? 'Продовжити тест' : 'Перейти до підготовки'}</button>
+        <p className="requirements">{view.settings.camera ? 'Знадобляться камера й мікрофон' : 'Знадобиться мікрофон'}</p>
+      </>}
+    </div>
+    <aside className="exam-brief" aria-labelledby="format-title">
+      <div className="brief-meta"><span>До 27 завдань</span><span>Приблизно 45 хвилин</span></div>
+      <h2 id="format-title">Що є в тесті</h2>
+      <dl>{sections.map(([name, description]) => <div key={name}><dt>{name}</dt><dd>{description}</dd></div>)}</dl>
+    </aside>
+  </section>
+}
+
+function EmailCheck({ token, view, onVerified }: { token: string; view: InvitationView; onVerified: () => void }) {
+  const [email, setEmail] = useState('')
+  const [code, setCode] = useState('')
+  const [sent, setSent] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function run(action: () => Promise<void>) {
+    setBusy(true)
+    setError('')
+    try { await action() } catch (failure) {
+      setError(failure instanceof RequestError && failure.status === 401 ? 'Код неправильний. Перевірте його.' : failure instanceof RequestError && failure.status === 410 ? 'Код застарів. Надішліть новий.' : messageOf(failure))
+    } finally { setBusy(false) }
+  }
+  const send = () => run(async () => { await request('invitation/code', { body: { token, email } }); setSent(true) })
+  return <section className="setup content-transition">
+    <p className="section-label">Крок 1 з 2</p>
+    <h1>Підтвердьте пошту</h1>
+    <form className="writing invite-field" onSubmit={event => {
+      event.preventDefault()
+      void (sent ? run(async () => { await request('invitation/verify', { body: { token, code, email } }); onVerified() }) : send())
+    }}>
+      {view.needsEmail ? <><label htmlFor="email">Ваша електронна пошта</label>
+        <input id="email" type="email" autoComplete="email" required value={email} disabled={sent} onChange={event => setEmail(event.target.value)} /></>
+        : <p className="form-note">Надішлемо код на {view.emailHint}.</p>}
+      {sent && <><label htmlFor="code">Код із листа</label>
+        <input id="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={code} onChange={event => setCode(event.target.value)} /></>}
+      <button className="primary" disabled={busy}>{sent ? 'Підтвердити' : 'Надіслати код'}</button>
+      {sent && <button type="button" className="text-button" disabled={busy} onClick={send}>Надіслати код ще раз</button>}
+      {sent && view.needsEmail && <button type="button" className="text-button" disabled={busy} onClick={() => { setSent(false); setCode('') }}>Змінити пошту</button>}
+      {error && <p className="error" role="alert">{error}</p>}
+    </form>
+  </section>
+}
+
+type Details = { candidate: string; email: string }
+function Setup({ view, devices, busy, error, onStart }: { view: InvitationView; devices: Devices; busy: boolean; error: string; onStart: (details: Details) => void }) {
+  const [consent, setConsent] = useState(false)
+  const [details, setDetails] = useState<Details>({ candidate: '', email: '' })
+  const { camera } = view.settings
+  const resuming = view.state === 'started'
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { heading.current?.focus({ preventScroll: true }) }, [])
-  return <section className="report content-transition">
-    <p className="section-label">Результат тесту</p>
-    <div className="result-lead">
-      <strong className="level">{result.level}</strong>
-      <div>
-        <h1 ref={heading} tabIndex={-1}>Ваш орієнтовний рівень</h1>
-        <p>{result.basis === 'ai' ? 'Оцінено чотири навички' : 'Частковий результат за доступними відповідями'}</p>
-      </div>
+  return <form className="setup content-transition" onSubmit={event => { event.preventDefault(); onStart(details) }}>
+    <p className="section-label">Підготовка</p>
+    <h1 ref={heading} tabIndex={-1}>{resuming ? 'Поверніться до тесту' : camera ? 'Перевірте камеру й мікрофон' : 'Перевірте мікрофон'}</h1>
+    {resuming && <p className="notice">Час тесту не зупинявся. Ви продовжите з того самого завдання.</p>}
+    <ul className="rules">
+      <li>Кожне завдання має свій час. Коли він закінчиться, відповідь надішлеться сама.</li>
+      <li>Повернутися до попереднього завдання не можна. Аудіо можна прослухати тричі.</li>
+      <li>Працюйте самостійно, у цій вкладці та на весь екран. Копіювання й вставлення вимкнені.</li>
+      <li>Якщо зв’язок перерветься, відкрийте те саме посилання й продовжуйте.</li>
+      {view.settings.extraTime > 1 && <li>Викладач додав вам час: усі обмеження помножено на {String(view.settings.extraTime).replace('.', ',')}.</li>}
+    </ul>
+    {!resuming && !view.candidate && <div className="writing invite-field"><label htmlFor="candidate">Ваше ім’я</label>
+      <input id="candidate" required maxLength={100} autoComplete="name" value={details.candidate} onChange={event => setDetails({ ...details, candidate: event.target.value })} /></div>}
+    {!resuming && view.needsEmail && <div className="writing invite-field"><label htmlFor="report-email">Пошта для звіту, необов’язково</label>
+      <input id="report-email" type="email" autoComplete="email" value={details.email} onChange={event => setDetails({ ...details, email: event.target.value })} /></div>}
+    <section className="privacy" aria-labelledby="privacy-title">
+      <h2 id="privacy-title">Які дані ми збираємо</h2>
+      <ul className="plain-list">
+        <li>Ваші відповіді й голосові записи. Їх оцінює програма на сервері школи, а переглядає викладач.</li>
+        {camera && <li>Камера працює лише під час тесту. Відео аналізує ваш браузер і нікуди не надсилає. Програма шукає обличчя, напрямок погляду й телефон. Вона не впізнає людей і не оцінює емоції.</li>}
+        {camera && <li>Якщо щось триває довше за кілька секунд, викладач отримає час події та маленький знімок. За весь тест буде не більше {maxEventPhotos} знімків.</li>}
+        <li>Викладач також побачить виходи з вкладки, вікна чи повного екрана та спроби копіювання.</li>
+        <li>Ці спостереження можуть бути хибними. Вони не змінюють оцінку й не є доказом порушення: рішення ухвалює лише людина.</li>
+        <li>Записи й знімки видаляються через {mediaRetentionDays} днів, решта через {reportRetentionDays}. Видалити все раніше можна на сторінці звіту.</li>
+      </ul>
+    </section>
+    <label className="consent"><input type="checkbox" checked={consent} disabled={busy} onChange={event => {
+      setConsent(event.target.checked)
+      if (!event.target.checked) devices.stop()
+    }} /><span><strong>{camera ? 'Погоджуюся на використання камери, мікрофона й обробку цих даних' : 'Погоджуюся на використання мікрофона й обробку цих даних'}</strong>
+      <span>Без згоди тест не почнеться. Попросіть викладача про інший спосіб, якщо не хочете вмикати {camera ? 'камеру' : 'мікрофон'}.</span></span></label>
+    <div className="actions">
+      <button type="button" className="secondary" disabled={!consent || devices.connecting || busy} onClick={devices.connect}>
+        {devices.connecting ? 'Підключаємо…' : devices.stream ? 'Повторити перевірку' : camera ? 'Увімкнути камеру й мікрофон' : 'Увімкнути мікрофон'}
+      </button>
+      <button className="primary" disabled={!consent || !devices.ready || busy}>{busy ? 'Готуємо тест…' : resuming ? 'Продовжити тест' : 'Почати тест'}</button>
     </div>
-    <dl className="score-list">
-      {skillList.map(skill => {
-        const score = result.skills[skill]
-        return <div key={skill}>
-          <dt>{skills[skill]}</dt>
-          <dd><strong>{score.level ?? 'Без оцінки'}</strong>{score.score !== null && <span>{Math.round(score.score)} зі 100</span>}</dd>
-          {score.feedback && <dd className="skill-feedback">{score.feedback}</dd>}
-        </div>
-      })}
-    </dl>
-    <section className="feedback" aria-labelledby="analysis-heading" data-testid="analysis-report">
-      <h2 id="analysis-heading">Аналіз відповідей</h2>
-      {result.analysis ? <dl className="analysis-list">
-        <div><dt>Що вдалося</dt><dd>{result.analysis.strengths}</dd></div>
-        <div><dt>Над чим попрацювати</dt><dd>{result.analysis.priority}</dd></div>
-        <div><dt>Вправа для практики</dt><dd>{result.analysis.practice}</dd></div>
-      </dl> : <p>{result.feedback}</p>}
-    </section>
-    <AttentionDetails attention={result.attention} />
-    <p className="fine">Результат допомагає підібрати курс за шкалою CEFR. У говорінні оцінюються зміст і мовні засоби за розшифровкою. Вимова потребує окремої перевірки.</p>
-    <button className="secondary" onClick={reset}>Пройти ще раз</button>
-  </section>
-}
-
-function AttentionDetails({ attention }: { attention: Result['attention'] }) {
-  return <section className="attention-report" aria-labelledby="attention-heading" data-testid="attention-report">
-    <h2 id="attention-heading">Спостереження за поглядом</h2>
-    {attention ? <>
-      <p className="fine">
-        Час спостереження {durationLabel(attention.observedMs)} · Завдань {attention.tasksObserved}
-      </p>
-      <dl className="attention-list">
-        {gazeDirections.map(direction => {
-          const { count, durationMs } = attention[direction]
-          const episodes = episodeForms[episodePlural.select(count)] ?? 'епізодів'
-          return <div key={direction} data-testid={'attention-' + direction}>
-            <dt>{directions[direction]}</dt>
-            <dd><strong>{count} {episodes}</strong><span>{durationLabel(durationMs)}</span></dd>
-          </div>
-        })}
-      </dl>
-    </> : <p className="fine">Бракує даних камери для підсумку.</p>}
-    <p className="fine">Підраховано епізоди від 1,9 с поза завданнями з введенням тексту. Напрямок приблизний і залежить від освітлення та кута камери. Рівень визначається за мовними відповідями.</p>
-  </section>
-}
-
-function Intro({ onContinue }: { onContinue: () => void }) {
-  return <div className="content-transition">
-    <section className="hero">
-      <div className="hero-copy">
-        <p className="section-label">Вступний тест Americana</p>
-        <h1>Дізнайтеся свій рівень англійської</h1>
-        <p className="intro-description">Пройдіть завдання на чотири мовні навички й отримайте орієнтовну оцінку за шкалою CEFR.</p>
-        <button className="primary" onClick={onContinue}>Перевірити обладнання</button>
-        <p className="requirements">Знадобляться камера й мікрофон</p>
-      </div>
-      <aside className="exam-brief" aria-labelledby="format-title">
-        <div className="brief-meta"><span>20 завдань</span><span>До 35 хвилин</span></div>
-        <h2 id="format-title">Що є в тесті</h2>
-        <dl>{exerciseFormats.map(([name, description]) => <div key={name}>
-          <dt>{name}</dt><dd>{description}</dd>
-        </div>)}</dl>
-      </aside>
-    </section>
-  </div>
+    {(error || devices.error) && <p className="error" role="alert">{error || devices.error}</p>}
+  </form>
 }
 
 export function Assessment() {
+  const [session, setSession] = useState<Session | null>(null)
+  const [view, setView] = useState<InvitationView | null>(null)
+  const [stage, setStage] = useState<'loading' | 'welcome' | 'setup' | 'test'>('loading')
   const [attempt, setAttempt] = useState<Attempt | null>(null)
-  const [setup, setSetup] = useState(false)
-  const [code, setCode] = useState('')
-  const [consent, setConsent] = useState(false)
-  const [stream, setStream] = useState<MediaStream | null>(null)
-  const [cameraStatus, setCameraStatus] = useState<CameraStatus>('off')
-  const [microphoneReady, setMicrophoneReady] = useState(false)
-  const [deviceBusy, setDeviceBusy] = useState(false)
+  const [offset, setOffset] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [exitReason, setExitReason] = useState<ExitReason | null>(null)
-  const [clipboardBlocked, setClipboardBlocked] = useState(false)
-  const streamRef = useRef<MediaStream | null>(null)
-  const deviceGeneration = useRef(0)
   const inFlight = useRef(false)
-  const active = useRef<{ id: string; taskId: string } | null>(null)
-  const pendingExit = useRef<ExitReason | null>(null)
-  const photoCount = useRef(0)
-  const attentionTracker = useRef<ReturnType<typeof createAttentionTracker> | null>(null)
-  const setupHeading = useRef<HTMLHeadingElement>(null)
+  const camera = view?.settings.camera ?? true
+  const devices = useDevices(camera)
+  const { stop } = devices
+  const running = stage === 'test' && attempt?.status === 'active' && attempt.task
+  const observer = useObserver({
+    attemptId: running ? attempt.id : null, attemptKey: session?.key ?? '', typing: Boolean(running && isTyping(attempt.task!)), camera, cameraStatus: devices.cameraStatus,
+  })
+  const { clearNotice } = observer
 
-  const complete = Boolean(attempt?.result)
-  const allowDown = attempt?.task ? isTypedTask(attempt.task) : false
-  const gazeReady = cameraStatus === 'center' || allowDown && cameraStatus === 'down'
-  const ready = Boolean(stream?.active && gazeReady && microphoneReady && !exitReason)
-  const sampleAttention = useCallback((signal: CameraSignal | null, now: number, snapshot?: () => string | undefined) => {
-    const current = active.current
-    if (signal === null || inFlight.current || !current) {
-      attentionTracker.current?.interrupt()
-      return
+  const accept = useCallback((next: Attempt) => {
+    setOffset(next.now - Date.now())
+    setAttempt(next)
+    setStage('test')
+    if (next.status !== 'active') {
+      stop()
+      if (document.fullscreenElement) void document.exitFullscreen()
     }
-    const direction = attentionTracker.current?.sample(signal, now)
-    if (!direction) return
-    let photo: string | undefined
-    if (photoCount.current < maxGazePhotos) {
-      try { photo = snapshot?.() } catch { /* The event remains usable without the frame. */ }
-      if (photo) photoCount.current += 1
-    }
-    sendExamEvent(current.id, 'events', { taskId: current.taskId, kind: 'gaze', detail: direction, photo })
-  }, [])
-  const stop = useCallback(() => {
-    ++deviceGeneration.current
-    attentionTracker.current?.interrupt()
-    streamRef.current?.getTracks().forEach(track => track.stop())
-    streamRef.current = null
-  }, [])
-
-  useEffect(() => stop, [stop])
-  useEffect(() => {
-    if (setup && !attempt) setupHeading.current?.focus({ preventScroll: true })
-  }, [setup, attempt])
-  const interrupt = useCallback((reason: ExitReason) => {
-    const current = active.current
-    if (!current && !inFlight.current) return
-    if (pendingExit.current) return
-    pendingExit.current = reason
-    active.current = null
-    if (current) sendExamEvent(current.id, 'interrupt', { reason })
-    stop()
-    setStream(null)
-    setCameraStatus('off')
-    setMicrophoneReady(false)
-    setExitReason(reason)
   }, [stop])
-  useEffect(() => {
-    const visibility = () => { if (document.hidden) interrupt('tab-hidden') }
-    const pageExit = () => interrupt('page-left')
-    const clipboard = (event: Event) => {
-      const current = active.current
-      if (!current) return
-      event.preventDefault()
-      setClipboardBlocked(true)
-      sendExamEvent(current.id, 'events', { taskId: current.taskId, kind: 'clipboard', detail: event.type })
-    }
-    document.addEventListener('visibilitychange', visibility)
-    window.addEventListener('pagehide', pageExit)
-    for (const action of clipboardActions) document.addEventListener(action, clipboard, true)
-    return () => {
-      document.removeEventListener('visibilitychange', visibility)
-      window.removeEventListener('pagehide', pageExit)
-      for (const action of clipboardActions) document.removeEventListener(action, clipboard, true)
-    }
-  }, [interrupt])
 
-  function resetEquipment() {
-    stop()
-    setStream(null)
-    setCameraStatus('off')
-    setMicrophoneReady(false)
-    setDeviceBusy(false)
-  }
-
-  async function connect() {
-    if (!consent || deviceBusy) return
-    resetEquipment()
-    const request = deviceGeneration.current
-    setDeviceBusy(true)
+  const openToken = useCallback(async (token: string) => {
     setError('')
     try {
-      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-        throw new Error('Потрібен браузер із підтримкою камери й запису звуку. Відкрийте сторінку через HTTPS або localhost.')
-      }
-      const acquired = await navigator.mediaDevices.getUserMedia({
-        audio: { channelCount: { ideal: 1 } },
-        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
-      })
-      if (request !== deviceGeneration.current) {
-        acquired.getTracks().forEach(track => track.stop())
-        return
-      }
-      const mic = acquired.getAudioTracks()[0]
-      if (!mic || !acquired.getVideoTracks().length) {
-        acquired.getTracks().forEach(track => track.stop())
-        throw new Error('Потрібні обидва пристрої: камера й мікрофон.')
-      }
-      const updateMic = () => {
-        if (request === deviceGeneration.current) setMicrophoneReady(mic.readyState === 'live' && !mic.muted)
-      }
-      mic.addEventListener('ended', updateMic)
-      mic.addEventListener('mute', updateMic)
-      mic.addEventListener('unmute', updateMic)
-      streamRef.current = acquired
-      setCameraStatus('loading')
-      setStream(acquired)
-      updateMic()
-    } catch (failure) {
-      if (request !== deviceGeneration.current) return
-      if (failure instanceof DOMException) {
-        setError(failure.name === 'NotAllowedError'
-          ? 'Доступ до камери або мікрофона відхилено. Дозвольте доступ у налаштуваннях сайту й повторіть.'
-          : 'Камера або мікрофон недоступні. Перевірте підключення та закрийте інші програми, які ними користуються.')
-      } else setError(failure instanceof Error ? failure.message : 'Не вдалося перевірити обладнання.')
-    } finally {
-      if (request === deviceGeneration.current) setDeviceBusy(false)
-    }
-  }
+      const found = await request<InvitationView>('invitation', { body: { token } })
+      setSession({ token })
+      saveSession({ token })
+      setView(found)
+    } catch (failure) { setError(messageOf(failure)) }
+    setStage('welcome')
+  }, [])
 
-  async function submit(value?: Answer) {
-    const tracks = streamRef.current?.getTracks()
-    if (inFlight.current || !ready || document.hidden || !tracks?.every(track => track.readyState === 'live' && !track.muted)) return
+  useEffect(() => {
+    const fromLink = tokenOf(window.location.hash)
+    // The secret leaves the address bar and the history at once.
+    if (fromLink) history.replaceState(null, '', window.location.pathname)
+    const saved = readSession()
+    const token = fromLink ?? saved?.token
+    async function restore() {
+      if (!token) return setStage('welcome')
+      if (saved?.token === token && saved.id && saved.key) {
+        try {
+          const known = await request<Attempt>('attempts/' + saved.id, { headers: { 'X-Attempt-Key': saved.key } })
+          if (known.status !== 'active') {
+            setSession(saved)
+            return accept(known)
+          }
+        } catch { /* The key was replaced or the attempt was deleted: ask the invitation. */ }
+      }
+      await openToken(token)
+    }
+    void restore()
+    // Opening a link in a tab that already shows this page changes only the hash.
+    const reopen = () => { if (tokenOf(window.location.hash)) window.location.reload() }
+    window.addEventListener('hashchange', reopen)
+    return () => window.removeEventListener('hashchange', reopen)
+  }, [accept, openToken])
+
+  const grading = attempt?.status === 'grading'
+  useEffect(() => {
+    if (!grading || !session?.id || !session.key) return
+    const { id, key } = session
+    const timer = window.setInterval(() => {
+      request<Attempt>('attempts/' + id, { headers: { 'X-Attempt-Key': key } }).then(accept).catch(() => undefined)
+    }, 3000)
+    return () => window.clearInterval(timer)
+  }, [grading, session, accept])
+
+  async function start(details: Details) {
+    if (!session || inFlight.current) return
     inFlight.current = true
     setBusy(true)
     setError('')
+    // Browsers allow fullscreen only as a direct result of the click. Phones may not support it at all.
+    await document.documentElement.requestFullscreen?.().catch(() => undefined)
     try {
-      const observation = attentionTracker.current?.snapshot()
-      attentionTracker.current?.interrupt()
-      const next = attempt?.task && value !== undefined
-        ? await post('/attempts/' + attempt.id + '/answer/', {
-          taskId: attempt.task.id, value, cameraReady: true,
-          attention: observation?.observedMs ? observation : undefined,
-        })
-        : await post('/attempts/', { cameraReady: true, consent, code })
-      if (pendingExit.current) {
-        if (next.task) sendExamEvent(next.id, 'interrupt', { reason: pendingExit.current })
-        return
-      }
-      active.current = next.task ? { id: next.id, taskId: next.task.id } : null
-      attentionTracker.current = next.task && !isTypedTask(next.task) ? createAttentionTracker() : null
-      setClipboardBlocked(false)
-      if (next.result) resetEquipment()
-      setAttempt(next)
+      const { key, ...started } = await request<StartedAttempt>('attempts', { body: { token: session.token, consent: true, cameraReady: devices.ready, ...details } })
+      const next = { token: session.token, id: started.id, key }
+      setSession(next)
+      saveSession(next)
+      accept(started)
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Не вдалося надіслати відповідь.')
+      if (document.fullscreenElement) void document.exitFullscreen()
+      setError(messageOf(failure))
     } finally {
       inFlight.current = false
       setBusy(false)
     }
   }
 
-  function reset() {
-    resetEquipment()
-    active.current = null
-    pendingExit.current = null
-    photoCount.current = 0
-    attentionTracker.current = null
-    setAttempt(null)
-    setSetup(false)
-    setConsent(false)
-    setCode('')
-    setExitReason(null)
-    setClipboardBlocked(false)
+  const id = attempt?.id
+  const taskId = attempt?.task?.id
+  const key = session?.key
+  const send = useCallback(async (path: string, body: object) => {
+    if (inFlight.current || !id || !key) return
+    inFlight.current = true
+    setBusy(true)
     setError('')
-  }
+    clearNotice()
+    const headers = { 'X-Attempt-Key': key }
+    try {
+      accept(await request<Attempt>(`attempts/${id}/${path}`, { headers, body }))
+    } catch (failure) {
+      if (failure instanceof RequestError && failure.status === 401) setError('Тест відкрито в іншому вікні. Щоб продовжити тут, відкрийте посилання ще раз.')
+      else if (failure instanceof RequestError && [409, 410].includes(failure.status)) await request<Attempt>('attempts/' + id, { headers }).then(accept).catch(again => setError(messageOf(again)))
+      else setError(messageOf(failure) + ' Відповідь збережено на екрані.')
+    } finally {
+      inFlight.current = false
+      setBusy(false)
+    }
+  }, [id, key, accept, clearNotice])
+  const answer = useCallback((value: Answer) => void send('answer', { taskId, value }), [send, taskId])
 
-  const showWorkspace = setup && !complete && !exitReason
-  const deviceCanRetry = !stream || !microphoneReady || cameraStatus === 'failed' || cameraStatus === 'stalled'
-  return <main className="shell">
-    <header className="header">
-      {/* The original Americana mark is served from this test's local assets. */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={basePath + '/media/americana-logo.png'} className="brand" alt="Americana English" />
-      <span className="header-label">Тест рівня англійської</span>
-    </header>
-    {!setup && !attempt && <Intro onContinue={() => setSetup(true)} />}
-    {attempt?.task && !exitReason && <div className="progress">
-      <div><label htmlFor="progress">Завдання {attempt.position} з {attempt.total}</label><Clock expiresAt={attempt.expiresAt} /></div>
+  const waiting = stage === 'setup' && view && view.settings.verifyEmail && !view.verified && view.state === 'pending'
+  return <Frame label="Тест рівня англійської" footer={!running && <a className="text-button" href={basePath + '/credits/'}>Джерела матеріалів</a>}>
+    {stage === 'loading' && <p className="setup" role="status">Відкриваємо…</p>}
+    {stage === 'welcome' && <Welcome view={view} onToken={token => void openToken(token)} onContinue={() => setStage('setup')} />}
+    {waiting && session && <div className="workspace"><EmailCheck token={session.token} view={view} onVerified={() => setView({ ...view, verified: true })} /></div>}
+    {running && <div className="progress">
+      <div><label htmlFor="progress">Завдання {attempt.position}, усього до {attempt.total}</label><Clock until={attempt.expiresAt} offset={offset} label="На весь тест" /></div>
       <progress id="progress" value={attempt.position - 1} max={attempt.total} />
     </div>}
-    {showWorkspace && <div className="workspace">
+    {(running || stage === 'setup' && view && !waiting) && <div className="workspace">
       <div className="workspace-main">
-        {!attempt && <section className="setup content-transition">
-          <p className="section-label">Налаштування</p>
-          <h1 ref={setupHeading} tabIndex={-1}>Перевірте камеру й мікрофон</h1>
-          <ul className="rules">
-            <li>Сідайте так, щоб обличчя було добре освітлене.</li>
-            <li>Залишайтеся в цій вкладці й відповідайте самостійно. Під час набору тексту можна дивитися на клавіатуру.</li>
-            <li>Вихід із вкладки завершує спробу. Копіювання та вставлення під час тесту заблоковані.</li>
-            <li>Після перевірки з’явиться кнопка початку. Таймер стартує разом із завданнями.</li>
-          </ul>
-          <div className="writing invite-field">
-            <label htmlFor="invitation">Іменний код запрошення</label>
-            <input id="invitation" type="text" value={code} onChange={event => setCode(event.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={24} />
-          </div>
-          <label className="consent"><input type="checkbox" checked={consent} disabled={deviceBusy || busy} onChange={event => {
-            setConsent(event.target.checked)
-            if (!event.target.checked) resetEquipment()
-          }} /><span>
-            <strong>Погоджуюся на перевірку камери й обробку відповідей</strong>
-            <span>Для перегляду викладачем зберігаються відповіді, голосові записи, події та до {maxGazePhotos} знімків при тривалих відведеннях погляду. Записи зберігаються до {reviewRetentionDays} днів. Безперервне відео не записується.</span>
-          </span></label>
-          <div className="actions">
-            <button type="button" className="secondary" disabled={!consent || deviceBusy || busy} onClick={connect}>
-              {deviceBusy ? 'Підключаємо…' : stream ? 'Повторити перевірку' : 'Увімкнути камеру й мікрофон'}
-            </button>
-            <button type="button" className="primary" disabled={!ready || !consent || code.trim().length !== 24 || busy || deviceBusy} onClick={() => submit()}>
-              {busy ? 'Готуємо тест…' : 'Почати тест'}
-            </button>
-          </div>
-        </section>}
-        {attempt?.task && <>
-          {!ready && <div role="status" className="notice">Відновіть перевірку камери й мікрофона, щоб продовжити.</div>}
-          {clipboardBlocked && <p role="status" className="notice">Копіювання та вставлення під час тесту заблоковані.</p>}
-          <Question key={attempt.task.id} task={attempt.task} busy={busy} blocked={!ready} stream={stream}
-            last={attempt.position === attempt.total} onAnswer={submit} />
+        {stage === 'setup' && view && <Setup view={view} devices={devices} busy={busy} error={error} onStart={start} />}
+        {running && <>
+          {observer.cameraLost && <p role="status" className="notice">Камера не працює. Час іде далі. <button type="button" className="text-button" onClick={devices.connect}>Підключити знову</button></p>}
+          {!observer.cameraLost && !devices.microphone && <p role="status" className="notice">Мікрофон не працює. <button type="button" className="text-button" onClick={devices.connect}>Підключити знову</button></p>}
+          {!observer.fullscreen && <p role="status" className="notice">Ви вийшли з повного екрана. <button type="button" className="text-button" onClick={() => void document.documentElement.requestFullscreen()}>Повернутися</button></p>}
+          {observer.notice && <p role="status" className="notice">{observer.notice}</p>}
+          <Question key={attempt.task!.id} task={attempt.task!} busy={busy} stream={devices.stream} until={attempt.taskExpiresAt!} offset={offset} onAnswer={answer} />
+          {error && <p role="alert" className="error">{error}</p>}
+          <button type="button" className="text-button back" disabled={busy} onClick={() => { if (window.confirm('Завершити тест зараз? Оцінимо лише вже надіслані відповіді.')) void send('end', {}) }}>Завершити тест достроково</button>
         </>}
-        {error && <p role="alert" className="error">{error}</p>}
-        <button type="button" className="text-button back" disabled={busy} onClick={attempt ? () => interrupt('candidate-ended') : reset}>{attempt ? 'Завершити спробу' : 'Повернутися до опису'}</button>
       </div>
       <div className="equipment">
-        <Camera stream={stream} status={cameraStatus} allowDown={allowDown} onStatus={setCameraStatus} onSample={sampleAttention} />
-        <p className="mic-status" data-ready={microphoneReady} data-testid="microphone-status">
-          <strong>Мікрофон</strong><span>{microphoneReady ? 'Підключено' : 'Не підключено'}</span>
-        </p>
-        {attempt && deviceCanRetry && <button className="secondary" disabled={busy || deviceBusy} onClick={connect}>Повторити перевірку</button>}
+        {camera && <Camera stream={devices.stream} status={devices.cameraStatus} onStatus={devices.setCameraStatus} onFrame={observer.onFrame} />}
+        <p className="mic-status" data-ready={devices.microphone} data-testid="microphone-status"><strong>Мікрофон</strong><span>{devices.microphone ? 'Підключено' : 'Не підключено'}</span></p>
       </div>
     </div>}
-    {exitReason && <section className="setup content-transition" data-testid="interrupted-attempt">
-      <h1>Спробу завершено</h1>
-      <p>{exitReason === 'tab-hidden' ? 'Ви залишили вкладку тесту.' : exitReason === 'page-left' ? 'Ви залишили сторінку тесту.' : 'Ви завершили спробу достроково.'} Для повторного проходження потрібен новий код.</p>
-      <button className="secondary" onClick={reset}>Повернутися до опису</button>
+    {stage === 'welcome' && error && <p role="alert" className="error">{error}</p>}
+    {grading && <section className="setup report content-transition" data-testid="grading" role="status">
+      <h1>Оцінюємо ваші відповіді</h1>
+      <p>Це може тривати кілька хвилин. Сторінку можна закрити: звіт надійде на пошту, якщо ви її вказали.</p>
+      <progress aria-label="Оцінювання триває" />
     </section>}
-    {attempt?.result && <Report result={attempt.result} reset={reset} />}
-    <footer>
-      <span>Americana English</span>
-      {attempt?.task ? <span>Вступний тест · CEFR</span> : <a className="text-button" href={basePath + '/credits/'}>Джерела матеріалів</a>}
-    </footer>
-  </main>
+    {stage === 'test' && attempt?.status === 'interrupted' && <section className="setup report" data-testid="interrupted-attempt"><h1>Тест завершено</h1><p>Немає відповідей, які можна оцінити. Для нової спроби попросіть нове запрошення.</p></section>}
+    {attempt?.report && <section className="report content-transition"><p className="section-label">Результат тесту</p><h1>Ваш орієнтовний рівень</h1><p className="fine">{notCertificate}</p><ReportView report={attempt.report} /></section>}
+  </Frame>
 }
