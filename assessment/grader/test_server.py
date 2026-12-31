@@ -81,6 +81,7 @@ class ScoringTest(unittest.TestCase):
                     {"quote": "a library", "correction": "A library", "type": "article"},
                     {"quote": "a library, a market", "correction": "the library, a market", "type": "article"},
                     {"quote": "everybody in my stree", "correction": "everybody in my street", "type": "spelling"},
+                    {"quote": "to see a new film", "correction": "to see a very new film", "type": "word choice"},
                     {"quote": "it is small", "correction": "it has always been a rather modest place", "type": "other"}]
         result, _ = self.score(answer(mistakes=mistakes))
         self.assertEqual([entry["quote"] for entry in result["corrections"]], ["everybody in my street"])

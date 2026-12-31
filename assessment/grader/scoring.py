@@ -139,6 +139,9 @@ def checked_mistakes(items, sample):
     return result[:4]
 
 
+EMPHASIS = {"very", "really", "quite", "just", "also", "so", "too", "some"}
+
+
 def edit_size(first, second):
     """Number of changed words: a rewrite is not a correction."""
     a, b = WORDS.findall(first.lower()), WORDS.findall(second.lower())
@@ -146,8 +149,14 @@ def edit_size(first, second):
     return max(len(a), len(b)) - same
 
 
+def only_emphasis(first, second):
+    """True when nothing changes except words such as "very": that is style, even if the model insists."""
+    plain = lambda value: [word for word in WORDS.findall(value.lower()) if word not in EMPHASIS]
+    return plain(first) == plain(second) and edit_size(first, second) > 0
+
+
 def confirmed(corrections):
-    pairs = [entry for entry in corrections if edit_size(entry["quote"], entry["correction"]) <= 3]
+    pairs = [entry for entry in corrections if edit_size(entry["quote"], entry["correction"]) <= 3 and not only_emphasis(entry["quote"], entry["correction"])]
     if not pairs:
         return []
     schema = obj(checks={"type": "array", "minItems": len(pairs), "maxItems": len(pairs),
