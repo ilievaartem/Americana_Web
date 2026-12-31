@@ -92,4 +92,6 @@ class SpeechRecognizer:
             "recording_seconds": round(len(audio) / SAMPLE_RATE, 1),
             "voice_seconds": round(info.duration_after_vad, 1),
             "long_gaps": gaps,
+            "words": len(WORDS.findall(transcript)),
+            "confidence": round(sum(word.probability for word in recognized) / len(recognized), 2),
         }

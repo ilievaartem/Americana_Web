@@ -1,0 +1,1045 @@
+{
+ "model": "qwen3:4b-instruct-2507-q4_K_M",
+ "checker": {
+  "items": 38,
+  "correct_items_accepted": 20,
+  "planted_errors_caught": 37
+ },
+ "generator": {
+  "requested": 18,
+  "accepted": 2,
+  "failed_checks": {
+   "needs the text to answer": 5,
+   "independent solver finds the key": 7,
+   "no second defensible answer": 7,
+   "estimated level is close": 2,
+   "exactly one blank": 1,
+   "sentence length suits the level": 1
+  }
+ },
+ "drafts": [
+  {
+   "skill": "reading",
+   "level": "A1",
+   "accepted": false,
+   "passage": "A public library is free to use. It has books, magazines and computers. People can read or work there. Children can borrow books. The library is open every day from 9 a.m. to 6 p.m.",
+   "prompt": "What can people do at a public library?",
+   "options": [
+    "read or work",
+    "drink coffee",
+    "watch movies",
+    "use phones"
+   ],
+   "explanation": "В бібліотеці люди можуть читати або працювати.",
+   "checks": [
+    {
+     "name": "four different options",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "no option stands out by length",
+     "passed": true,
+     "detail": "12/12/12/10"
+    },
+    {
+     "name": "suitable content",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "text length suits the level",
+     "passed": true,
+     "detail": "35 words, 6 per sentence"
+    },
+    {
+     "name": "text has no blank",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "independent solver finds the key",
+     "passed": true,
+     "detail": "3 of 3"
+    },
+    {
+     "name": "no second defensible answer",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "estimated level is close",
+     "passed": true,
+     "detail": "A1"
+    },
+    {
+     "name": "needs the text to answer",
+     "passed": false,
+     "detail": "3 of 3 without the text"
+    }
+   ]
+  },
+  {
+   "skill": "reading",
+   "level": "A2",
+   "accepted": false,
+   "passage": "A public library is free for everyone. It has books, magazines, and computers. People can read or work on their homework. The library opens every day from 9 a.m. to 6 p.m. You can borrow books for two weeks. It is a good place to learn or relax.",
+   "prompt": "We can conclude that a public library is useful because it offers people the chance to",
+   "options": [
+    "learn or relax",
+    "eat or drink",
+    "play games or watch TV",
+    "go shopping or meet friends"
+   ],
+   "explanation": "У бібліотекі люди можуть навчатися чи відпочивати.",
+   "checks": [
+    {
+     "name": "four different options",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "no option stands out by length",
+     "passed": true,
+     "detail": "14/12/22/27"
+    },
+    {
+     "name": "suitable content",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "text length suits the level",
+     "passed": true,
+     "detail": "48 words, 7 per sentence"
+    },
+    {
+     "name": "text has no blank",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "independent solver finds the key",
+     "passed": true,
+     "detail": "3 of 3"
+    },
+    {
+     "name": "no second defensible answer",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "estimated level is close",
+     "passed": true,
+     "detail": "A2"
+    },
+    {
+     "name": "needs the text to answer",
+     "passed": false,
+     "detail": "3 of 3 without the text"
+    }
+   ]
+  },
+  {
+   "skill": "reading",
+   "level": "B1",
+   "accepted": false,
+   "passage": "Public libraries offer free access to books, computers, and internet. They are open to everyone, regardless of age or background. Many people visit libraries to read, study, or use the internet. Some libraries also have meeting rooms for groups. Children can borrow books and attend story hours. Adults can use computers to write reports or check emails. Libraries help people learn new skills and stay informed.",
+   "prompt": "It can be concluded that public libraries provide a space where people can learn and stay informed, because they offer access to books, computers, and the internet, and also have meeting rooms for groups and story hours for children.",
+   "options": [
+    "It can be concluded that public libraries provide a space where people can learn and stay informed, because they offer access to books, computers, and the互联网,",
+    "It can be concluded that public libraries provide a space where people can learn and stay informed, because they offer access to books, computers, and the city,",
+    "It can be concluded that public libraries provide a space where people can learn and stay informed, because they offer access to books, computers, and the park,",
+    "It can be concluded that public or libraries provide a space where people can learn and stay informed, because they offer access to books, computers, and the b0"
+   ],
+   "explanation": "Бібліотеки надають доступ до книг, комп'ютерів та інтернету, тому люди можуть навчатися та залишатися інформованими.",
+   "checks": [
+    {
+     "name": "four different options",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "no option stands out by length",
+     "passed": true,
+     "detail": "158/160/160/160"
+    },
+    {
+     "name": "suitable content",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "text length suits the level",
+     "passed": true,
+     "detail": "66 words, 9 per sentence"
+    },
+    {
+     "name": "text has no blank",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "independent solver finds the key",
+     "passed": false,
+     "detail": "1 of 3"
+    },
+    {
+     "name": "no second defensible answer",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "estimated level is close",
+     "passed": true,
+     "detail": "B1"
+    },
+    {
+     "name": "needs the text to answer",
+     "passed": true,
+     "detail": "1 of 3 without the text"
+    }
+   ]
+  },
+  {
+   "skill": "reading",
+   "level": "B2",
+   "accepted": false,
+   "passage": "Public libraries offer free access to books, computers, and internet services. They also provide study rooms and quiet spaces for readers. Many libraries host events like workshops and reading groups. These activities help people learn new skills and meet others. A well-run library supports lifelong learning and community development. It is not just a place to borrow books. It serves as a center for information, education, and social connection. People from all ages and backgrounds use these services. The library plays a key role in making knowledge accessible to everyone.",
+   "prompt": "The text implies that a public library is more than just a place to borrow books, because it also functions as a center for",
+   "options": [
+    "information, education, and social connection",
+    "books, music, and games",
+    "news, hobbies, and sports",
+    "internet, phones, and videos"
+   ],
+   "explanation": "Одне з ключових висновків — що бібліотека не тільки видає книги, але й забезпечує доступ до інформації, освіти та соціальних зв'язків.",
+   "checks": [
+    {
+     "name": "four different options",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "no option stands out by length",
+     "passed": true,
+     "detail": "45/23/25/28"
+    },
+    {
+     "name": "suitable content",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "text length suits the level",
+     "passed": true,
+     "detail": "90 words, 10 per sentence"
+    },
+    {
+     "name": "text has no blank",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "independent solver finds the key",
+     "passed": true,
+     "detail": "3 of 3"
+    },
+    {
+     "name": "no second defensible answer",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "estimated level is close",
+     "passed": true,
+     "detail": "B1"
+    },
+    {
+     "name": "needs the text to answer",
+     "passed": false,
+     "detail": "3 of 3 without the text"
+    }
+   ]
+  },
+  {
+   "skill": "reading",
+   "level": "C1",
+   "accepted": false,
+   "passage": "Public libraries in urban areas often serve as cultural hubs, offering not just books but also digital resources, workshops, and community events. While access to such services is generally free, some users still face challenges due to digital literacy gaps. A recent study revealed that individuals who regularly attend library programs report higher levels of confidence in using technology. Moreover, staff members are increasingly trained to provide tailored support, recognizing that each user has unique needs. The integration of diverse programming reflects a broader effort to make libraries inclusive spaces where people from all backgrounds can feel seen and valued. This shift underscores a transformation in how libraries perceive their role in society beyond mere information storage.",
+   "prompt": "The shift in how libraries perceive their role suggests that they are now seen not just as places of information storage, but as ___.",
+   "options": [
+    "cultural hubs",
+    "digital tools",
+    "book collections",
+    "quiet rooms"
+   ],
+   "explanation": "Середній бібліотекар вже не просто зберігає книги, а стає місцем, де люди розуміють себе та свій контекст.",
+   "checks": [
+    {
+     "name": "four different options",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "no option stands out by length",
+     "passed": true,
+     "detail": "13/13/16/11"
+    },
+    {
+     "name": "suitable content",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "text length suits the level",
+     "passed": true,
+     "detail": "117 words, 20 per sentence"
+    },
+    {
+     "name": "text has no blank",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "independent solver finds the key",
+     "passed": true,
+     "detail": "3 of 3"
+    },
+    {
+     "name": "no second defensible answer",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "estimated level is close",
+     "passed": true,
+     "detail": "B1"
+    },
+    {
+     "name": "needs the text to answer",
+     "passed": false,
+     "detail": "3 of 3 without the text"
+    }
+   ]
+  },
+  {
+   "skill": "reading",
+   "level": "C2",
+   "accepted": false,
+   "passage": "Public libraries in urban areas are increasingly adopting digital platforms to deliver services, with a particular emphasis on accessibility for marginalized communities. These platforms allow users to access e-books, online research tools, and virtual tutoring sessions. However, the success of such initiatives depends not only on technical infrastructure but also on the cultural perception of libraries as inclusive spaces. While some users view digital services as a sign of progress, others remain skeptical, fearing a loss of personal interaction. A recent study revealed that libraries that combine digital offerings with physical community events report higher user satisfaction. This suggests that technology and human engagement must be integrated rather than seen as competing forces. Ultimately, the evolution of public libraries reflects a broader shift toward hybrid models that balance innovation with community trust.",
+   "prompt": "The evolution of public libraries reflects a broader shift toward hybrid models that balance innovation with ___.",
+   "options": [
+    "community trust",
+    "digital tools",
+    "online access",
+    "user data"
+   ],
+   "explanation": "Однією з ключових ідеї тексту є те, що більшість людей відчувають довіру до бібліотек, коли вони використовують їх як місце для взаємодії.",
+   "checks": [
+    {
+     "name": "four different options",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "no option stands out by length",
+     "passed": true,
+     "detail": "15/13/13/9"
+    },
+    {
+     "name": "suitable content",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "text length suits the level",
+     "passed": true,
+     "detail": "132 words, 19 per sentence"
+    },
+    {
+     "name": "text has no blank",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "independent solver finds the key",
+     "passed": true,
+     "detail": "3 of 3"
+    },
+    {
+     "name": "no second defensible answer",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "estimated level is close",
+     "passed": true,
+     "detail": "C1"
+    },
+    {
+     "name": "needs the text to answer",
+     "passed": false,
+     "detail": "2 of 3 without the text"
+    }
+   ]
+  },
+  {
+   "skill": "vocabulary",
+   "level": "A1",
+   "accepted": false,
+   "passage": "I have ___ to buy a book.",
+   "prompt": "Choose the best way to complete the sentence.",
+   "options": [
+    "some money",
+    "no money",
+    "a lot of money",
+    "a little money"
+   ],
+   "explanation": "Щоб купити книгу, потрібно бути в умісті грошей.",
+   "checks": [
+    {
+     "name": "four different options",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "no option stands out by length",
+     "passed": true,
+     "detail": "10/8/14/14"
+    },
+    {
+     "name": "suitable content",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "exactly one blank",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "sentence length suits the level",
+     "passed": true,
+     "detail": "6 words"
+    },
+    {
+     "name": "independent solver finds the key",
+     "passed": true,
+     "detail": "2 of 3"
+    },
+    {
+     "name": "no second defensible answer",
+     "passed": false,
+     "detail": "no money, a lot of money, a little money"
+    },
+    {
+     "name": "estimated level is close",
+     "passed": true,
+     "detail": "A1"
+    }
+   ]
+  },
+  {
+   "skill": "vocabulary",
+   "level": "A2",
+   "accepted": false,
+   "passage": "I have ___ to pay for the phone.",
+   "prompt": "Choose the best way to complete the sentence.",
+   "options": [
+    "money",
+    "cost",
+    "price",
+    "bill"
+   ],
+   "explanation": "Підходить, бо 'money' — це те, що виплачується за телефон, а інші слова — це вартість або рахунок, які не використовуються для підсумовування витрат.",
+   "checks": [
+    {
+     "name": "four different options",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "no option stands out by length",
+     "passed": true,
+     "detail": "5/4/5/4"
+    },
+    {
+     "name": "suitable content",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "exactly one blank",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "sentence length suits the level",
+     "passed": true,
+     "detail": "7 words"
+    },
+    {
+     "name": "independent solver finds the key",
+     "passed": false,
+     "detail": "0 of 3"
+    },
+    {
+     "name": "no second defensible answer",
+     "passed": false,
+     "detail": "bill"
+    },
+    {
+     "name": "estimated level is close",
+     "passed": true,
+     "detail": "A1"
+    }
+   ]
+  },
+  {
+   "skill": "vocabulary",
+   "level": "B1",
+   "accepted": false,
+   "passage": "I need to pay my rent, so I have to earn more money at work. I can't afford to waste time on tasks that don't help me ___.",
+   "prompt": "Choose the best way to complete the sentence.",
+   "options": [
+    "grow",
+    "spend",
+    "lose",
+    "work"
+   ],
+   "explanation": "Відповідь 'grow' означає рост, що відповідає змісту — росту винагороди через ефективні роботи.",
+   "checks": [
+    {
+     "name": "four different options",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "no option stands out by length",
+     "passed": true,
+     "detail": "4/5/4/4"
+    },
+    {
+     "name": "suitable content",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "exactly one blank",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "sentence length suits the level",
+     "passed": true,
+     "detail": "27 words"
+    },
+    {
+     "name": "independent solver finds the key",
+     "passed": false,
+     "detail": "1 of 3"
+    },
+    {
+     "name": "no second defensible answer",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "estimated level is close",
+     "passed": true,
+     "detail": "B1"
+    }
+   ]
+  },
+  {
+   "skill": "vocabulary",
+   "level": "B2",
+   "accepted": true,
+   "passage": "After months of saving, she finally received a bonus from her job, which allowed her to pay off part of her debt and ___ a new laptop.",
+   "prompt": "Choose the best way to complete the sentence.",
+   "options": [
+    "buy",
+    "get",
+    "receive",
+    "take"
+   ],
+   "explanation": "Найкраще відповідь — «buy», бо вона вказує на те, що вона придбовала новий ноутбук. Остали варіанти не підходять, бо «get» і «receive» вживаються для грошей або подарунків, а «take» — не вживається у цьому контексті.",
+   "checks": [
+    {
+     "name": "four different options",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "no option stands out by length",
+     "passed": true,
+     "detail": "3/3/7/4"
+    },
+    {
+     "name": "suitable content",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "exactly one blank",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "sentence length suits the level",
+     "passed": true,
+     "detail": "26 words"
+    },
+    {
+     "name": "independent solver finds the key",
+     "passed": true,
+     "detail": "3 of 3"
+    },
+    {
+     "name": "no second defensible answer",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "estimated level is close",
+     "passed": true,
+     "detail": "B1"
+    }
+   ]
+  },
+  {
+   "skill": "vocabulary",
+   "level": "C1",
+   "accepted": false,
+   "passage": "The company proposed a new salary structure that would ___ the earnings of senior employees by 15%, despite their long-term contributions to the business.",
+   "prompt": "Choose the best way to complete the sentence.",
+   "options": [
+    "diminish",
+    "reduce",
+    "lower",
+    "cut"
+   ],
+   "explanation": "Дійсно, відсоток зменшується, але не виключається зміна відсотка.",
+   "checks": [
+    {
+     "name": "four different options",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "no option stands out by length",
+     "passed": true,
+     "detail": "8/6/5/3"
+    },
+    {
+     "name": "suitable content",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "exactly one blank",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "sentence length suits the level",
+     "passed": true,
+     "detail": "22 words"
+    },
+    {
+     "name": "independent solver finds the key",
+     "passed": false,
+     "detail": "0 of 3"
+    },
+    {
+     "name": "no second defensible answer",
+     "passed": false,
+     "detail": "reduce, lower"
+    },
+    {
+     "name": "estimated level is close",
+     "passed": true,
+     "detail": "B1"
+    }
+   ]
+  },
+  {
+   "skill": "vocabulary",
+   "level": "C2",
+   "accepted": false,
+   "passage": "The company's financial report reveals that despite a 20% increase in sales, the overall profit margin has declined because the management team failed to ___ the rising costs of raw materials effectively.",
+   "prompt": "Choose the best way to complete the sentence.",
+   "options": [
+    "mitigate",
+    "reduce",
+    "cut",
+    "lower"
+   ],
+   "explanation": "Мітігація означає використання стратегії для зменшення негативного впливу, що точно відповідає контексту відчуття збільшеної витрати.",
+   "checks": [
+    {
+     "name": "four different options",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "no option stands out by length",
+     "passed": true,
+     "detail": "8/6/3/5"
+    },
+    {
+     "name": "suitable content",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "exactly one blank",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "sentence length suits the level",
+     "passed": true,
+     "detail": "30 words"
+    },
+    {
+     "name": "independent solver finds the key",
+     "passed": false,
+     "detail": "1 of 3"
+    },
+    {
+     "name": "no second defensible answer",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "estimated level is close",
+     "passed": false,
+     "detail": "B1"
+    }
+   ]
+  },
+  {
+   "skill": "grammar",
+   "level": "A1",
+   "accepted": false,
+   "passage": "I want to go to the park. I have a ticket. I will go ___.",
+   "prompt": "Choose the best way to complete the sentence.",
+   "options": [
+    "today",
+    "tomorrow",
+    "next week",
+    "afternoon"
+   ],
+   "explanation": "Він має тікет і хоче піти в парк, тому найбільш логічно — сьогодні.",
+   "checks": [
+    {
+     "name": "four different options",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "no option stands out by length",
+     "passed": true,
+     "detail": "5/8/9/9"
+    },
+    {
+     "name": "suitable content",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "exactly one blank",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "sentence length suits the level",
+     "passed": true,
+     "detail": "14 words"
+    },
+    {
+     "name": "independent solver finds the key",
+     "passed": true,
+     "detail": "3 of 3"
+    },
+    {
+     "name": "no second defensible answer",
+     "passed": false,
+     "detail": "tomorrow, next week"
+    },
+    {
+     "name": "estimated level is close",
+     "passed": true,
+     "detail": "A1"
+    }
+   ]
+  },
+  {
+   "skill": "grammar",
+   "level": "A2",
+   "accepted": false,
+   "passage": "I have to go to the airport tomorrow. I will take a bus to the station and then walk to the gate. I will ___ at 10 o'clock.",
+   "prompt": "Choose the best way to complete the sentence.",
+   "options": [
+    "arrive",
+    "leave",
+    "stay",
+    "go"
+   ],
+   "explanation": "Вона прибуває у 10 годин, тому 'arrive' вказує на те, що людина досягає місця.",
+   "checks": [
+    {
+     "name": "four different options",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "no option stands out by length",
+     "passed": true,
+     "detail": "6/5/4/2"
+    },
+    {
+     "name": "suitable content",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "exactly one blank",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "sentence length suits the level",
+     "passed": true,
+     "detail": "26 words"
+    },
+    {
+     "name": "independent solver finds the key",
+     "passed": false,
+     "detail": "1 of 3"
+    },
+    {
+     "name": "no second defensible answer",
+     "passed": false,
+     "detail": "leave"
+    },
+    {
+     "name": "estimated level is close",
+     "passed": true,
+     "detail": "B1"
+    }
+   ]
+  },
+  {
+   "skill": "grammar",
+   "level": "B1",
+   "accepted": false,
+   "passage": "We had planned to visit the mountains this summer, but the weather changed and we decided to go to the coast instead. We still wanted to enjoy a peaceful day by the sea, so we booked a small cabin near the beach.",
+   "prompt": "What can be concluded about the travelers' plans?",
+   "options": [
+    "They changed their original destination.",
+    "They canceled their trip completely.",
+    "They stayed at home all summer.",
+    "They went to the mountains for a week."
+   ],
+   "explanation": "Вони змінили початкове місце візиту.",
+   "checks": [
+    {
+     "name": "four different options",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "no option stands out by length",
+     "passed": true,
+     "detail": "40/36/31/38"
+    },
+    {
+     "name": "suitable content",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "exactly one blank",
+     "passed": false,
+     "detail": ""
+    },
+    {
+     "name": "sentence length suits the level",
+     "passed": false,
+     "detail": "42 words"
+    }
+   ]
+  },
+  {
+   "skill": "grammar",
+   "level": "B2",
+   "accepted": true,
+   "passage": "We had planned to travel to the mountains for the weekend, but due to the rain, we decided to ___ the trip to a nearby city.",
+   "prompt": "Choose the best way to complete the sentence.",
+   "options": [
+    "reschedule",
+    "change",
+    "alter",
+    "modify"
+   ],
+   "explanation": "Слово 'reschedule' означає змінити час відправки, що точно відповідає контексту зміни місця відпочинку через погоду.",
+   "checks": [
+    {
+     "name": "four different options",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "no option stands out by length",
+     "passed": true,
+     "detail": "10/6/5/6"
+    },
+    {
+     "name": "suitable content",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "exactly one blank",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "sentence length suits the level",
+     "passed": true,
+     "detail": "25 words"
+    },
+    {
+     "name": "independent solver finds the key",
+     "passed": true,
+     "detail": "3 of 3"
+    },
+    {
+     "name": "no second defensible answer",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "estimated level is close",
+     "passed": true,
+     "detail": "B1"
+    }
+   ]
+  },
+  {
+   "skill": "grammar",
+   "level": "C1",
+   "accepted": false,
+   "passage": "Despite the rising costs of fuel, the decision to cancel the trip was not made lightly, as the group had been planning the journey for months and had already ___ detailed itineraries and shared them with family members.",
+   "prompt": "Choose the best way to complete the sentence.",
+   "options": [
+    "outlined",
+    "described",
+    "mentioned",
+    "listed"
+   ],
+   "explanation": "Однозначно, 'outlined' вказує на розроблення детального плану, що відповідає контексту довгострокових планів.",
+   "checks": [
+    {
+     "name": "four different options",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "no option stands out by length",
+     "passed": true,
+     "detail": "8/9/9/6"
+    },
+    {
+     "name": "suitable content",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "exactly one blank",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "sentence length suits the level",
+     "passed": true,
+     "detail": "37 words"
+    },
+    {
+     "name": "independent solver finds the key",
+     "passed": false,
+     "detail": "1 of 3"
+    },
+    {
+     "name": "no second defensible answer",
+     "passed": false,
+     "detail": "described"
+    },
+    {
+     "name": "estimated level is close",
+     "passed": true,
+     "detail": "B1"
+    }
+   ]
+  },
+  {
+   "skill": "grammar",
+   "level": "C2",
+   "accepted": false,
+   "passage": "Despite the growing popularity of eco-friendly tourism, many travelers still prioritize convenience over sustainability, which ___ the long-term health of both ecosystems and local communities.",
+   "prompt": "Choose the best way to complete the sentence.",
+   "options": [
+    "undermines",
+    "disrupts",
+    "affects",
+    "impacts"
+   ],
+   "explanation": "У цьому випадку 'undermines' означає, що щось відмінює або знижує значення іншого, що точно відповідає сенсу відсутності підтримки для екосистем і місцевих спільностей.",
+   "checks": [
+    {
+     "name": "four different options",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "no option stands out by length",
+     "passed": true,
+     "detail": "10/8/7/7"
+    },
+    {
+     "name": "suitable content",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "exactly one blank",
+     "passed": true,
+     "detail": ""
+    },
+    {
+     "name": "sentence length suits the level",
+     "passed": true,
+     "detail": "24 words"
+    },
+    {
+     "name": "independent solver finds the key",
+     "passed": true,
+     "detail": "2 of 3"
+    },
+    {
+     "name": "no second defensible answer",
+     "passed": false,
+     "detail": "impacts"
+    },
+    {
+     "name": "estimated level is close",
+     "passed": false,
+     "detail": "B1"
+    }
+   ]
+  }
+ ]
+}

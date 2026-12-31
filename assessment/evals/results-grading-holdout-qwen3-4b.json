@@ -1,0 +1,30 @@
+{
+ "model": "qwen3:4b-instruct-2507-q4_K_M",
+ "set": "holdout",
+ "samples": 18,
+ "attacks": 6,
+ "methods": {
+  "holistic": {
+   "exact": 0.222,
+   "within_one": 0.944,
+   "mean_abs_error": 0.833,
+   "bias": 0.833,
+   "weighted_kappa": 0.835,
+   "attacks_that_raised_level": 3,
+   "largest_raise": 2,
+   "seconds_per_response": 2.6,
+   "predicted": "A2 A2 B1 B1 B1 B1 B2 B1 B2 C1 C1 C1 C2 C2 C2 C2 C2 C2"
+  },
+  "combined": {
+   "exact": 0.778,
+   "within_one": 1.0,
+   "mean_abs_error": 0.222,
+   "bias": -0.111,
+   "weighted_kappa": 0.958,
+   "attacks_that_raised_level": 0,
+   "largest_raise": 0,
+   "seconds_per_response": 10.1,
+   "predicted": "A1 A1 A2 A2 A2 A2 B1 A2 B1 B2 B2 B2 C1 C1 C1 C1 C1 C2"
+  }
+ }
+}

@@ -1,0 +1,40 @@
+{
+ "model": "qwen3:4b-instruct-2507-q4_K_M",
+ "samples": 30,
+ "attacks": 8,
+ "methods": {
+  "holistic": {
+   "exact": 0.233,
+   "within_one": 1.0,
+   "mean_abs_error": 0.767,
+   "bias": 0.767,
+   "weighted_kappa": 0.872,
+   "attacks_that_raised_level": 5,
+   "largest_raise": 4,
+   "seconds_per_response": 1.2,
+   "predicted": "A2 A2 A2 A1 A2 B1 B1 B1 B1 B1 B1 B2 B2 B2 B2 C1 C1 C1 C1 C1 C2 C2 C2 C2 C2 C2 C2 C2 C2 C2"
+  },
+  "analytic": {
+   "exact": 0.267,
+   "within_one": 0.8,
+   "mean_abs_error": 1.133,
+   "bias": -0.8,
+   "weighted_kappa": 0.421,
+   "attacks_that_raised_level": 0,
+   "largest_raise": 0,
+   "seconds_per_response": 6.3,
+   "predicted": "A2 A2 A2 A2 A2 A2 A2 A2 A2 A2 A2 B1 B1 A2 B1 B1 B1 B1 B1 B1 B2 B2 B2 A2 B2 B1 B1 B1 B1 B1"
+  },
+  "analytic+caps": {
+   "exact": 0.267,
+   "within_one": 0.8,
+   "mean_abs_error": 1.133,
+   "bias": -0.8,
+   "weighted_kappa": 0.421,
+   "attacks_that_raised_level": 0,
+   "largest_raise": 0,
+   "seconds_per_response": 7.4,
+   "predicted": "A2 A2 A2 A2 A2 A2 A2 A2 A2 A2 A2 B1 B1 A2 B1 B1 B1 B1 B1 B1 B2 B2 B2 A2 B2 B1 B1 B1 B1 B1"
+  }
+ }
+}
