@@ -30,8 +30,10 @@ export async function mockMedia(page: Page, face = '') {
   await page.addInitScript(source => {
     const state = window as unknown as { cameraMode: string }
     state.cameraMode = 'face'
-    if (typeof MediaRecorder === 'undefined') {
-      // WebKit on Windows has no recorder. The upload path is still tested with a minimal WAV file.
+    // Playwright's WebKit has no media support on Windows and only silent, muted tracks on Linux.
+    const streams = !/AppleWebKit(?!.*Chrom)/.test(navigator.userAgent)
+    if (!streams) {
+      // The upload path is still tested with a minimal WAV file.
       class FakeRecorder extends EventTarget {
         static isTypeSupported = () => true
         state = 'inactive'
@@ -49,8 +51,7 @@ export async function mockMedia(page: Page, face = '') {
       }
       Object.assign(window, { MediaRecorder: FakeRecorder })
     }
-    // Playwright's WebKit for Windows has no media streams either, so there a stream is an object with one live track.
-    const streams = typeof MediaStream !== 'undefined' && typeof AudioContext !== 'undefined'
+    // There a stream is an object with one live track.
     if (!streams) {
       const track = Object.assign(new EventTarget(), { kind: 'audio', readyState: 'live', muted: false, stop: () => undefined })
       class FakeStream { getTracks = () => [track]; getAudioTracks = () => [track]; getVideoTracks = () => [] }

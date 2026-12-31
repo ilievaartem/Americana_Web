@@ -92,8 +92,8 @@ test('a student completes the test, both emails arrive and the teacher reviews t
   await expect(page.getByText('Усі дані цього тесту видалено.')).toBeVisible()
   await page.reload()
   await expect(page.getByText('Звіт недоступний')).toBeVisible()
-  // 401 is the expected answer before the teacher signs in and after the deletion.
-  expect(problems.filter(text => !/401|requestFullscreen|fullscreen/i.test(text))).toEqual([])
+  // Firefox logs work that the test itself stops by leaving a page. 401 is the expected answer before the teacher signs in and after the deletion.
+  expect(problems.filter(text => !/401|fullscreen|Navigated away from page/i.test(text))).toEqual([])
 })
 
 test('the test survives a reload and leaving the tab is recorded, not punished', async ({ page, request }) => {
@@ -180,6 +180,9 @@ test('the teacher creates invitations and approves a generated question', async 
 test('real face detection records absence and a second person with snapshots', async ({ page, request }, info) => {
   test.skip(!existsSync(portrait), 'Run "node tests/support/fixtures.mjs" to download the portrait')
   test.skip(info.project.name === 'webkit', 'Playwright WebKit has no camera support on every platform')
+  await page.goto(route)
+  // MediaPipe needs WebGL. Headless Firefox on Linux has none, and there the application only reports that the camera check failed.
+  test.skip(!await page.evaluate(() => Boolean(document.createElement('canvas').getContext('webgl2'))), 'No WebGL in this browser')
   await mockMedia(page, face())
   const { link, id } = await invite(request)
   const external: string[] = []
